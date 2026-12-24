@@ -22,14 +22,21 @@ func CanRead(p Principal, chain []Node) bool {
 	if len(chain) == 0 {
 		return false
 	}
-	if p.IsAdmin() {
+	within := p.ShareRoot
+	switch {
+	case p.IsAdmin() && p.Scope == "":
 		return true
+	case p.IsAdmin():
+		// A token of one service space: the owner's rights, inside it only.
+		within = p.Scope
+	case p.Kind != PrincipalShareGuest:
+		return false
 	}
-	if p.Kind != PrincipalShareGuest || InTrash(chain) {
+	if InTrash(chain) {
 		return false
 	}
 	for _, n := range chain {
-		if n.ID == p.ShareRoot {
+		if n.ID == within {
 			return true
 		}
 	}
@@ -37,7 +44,9 @@ func CanRead(p Principal, chain []Node) bool {
 }
 
 // CanWrite covers every change: upload, rename, move, trash, sharing.
-func CanWrite(p Principal) bool { return p.IsAdmin() && !p.ReadOnly }
+// A token confined to a space never writes directly: a service adds to its
+// space through upload tickets, and what it stored stays as stored.
+func CanWrite(p Principal) bool { return p.IsAdmin() && !p.ReadOnly && p.Scope == "" }
 
 // Sealed reports whether the node or any ancestor has been sealed, and so
 // may not change. A link to something sealed keeps meaning what it meant.

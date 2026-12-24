@@ -25,6 +25,8 @@ type Principal struct {
 	// that is set.
 	Issue       bool
 	IssuePrefix string
+	// Scope confines a token to one folder and what lies below it.
+	Scope NodeID
 	// Label names the token in use, for the caller's own information.
 	Label string
 }

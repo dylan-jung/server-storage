@@ -276,7 +276,17 @@ func (b *Bundles) List(ctx context.Context, p domain.Principal) ([]domain.Bundle
 	if !p.IsAdmin() {
 		return nil, domain.ErrUnauthenticated
 	}
-	return b.Bundles.List(ctx)
+	all, err := b.Bundles.List(ctx)
+	if err != nil || p.Scope == "" {
+		return all, err
+	}
+	out := []domain.Bundle{}
+	for _, bundle := range all {
+		if chain, err := b.Library.Nodes.Chain(ctx, bundle.Node); err == nil && domain.CanRead(p, chain) {
+			out = append(out, bundle)
+		}
+	}
+	return out, nil
 }
 
 // Delete removes a bundle for good. Its address answers "gone" from then on.

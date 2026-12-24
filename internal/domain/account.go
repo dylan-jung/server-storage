@@ -75,9 +75,12 @@ type APIToken struct {
 	// Issue: may also hand out upload tickets, only below IssuePrefix when set.
 	Issue       bool
 	IssuePrefix string
-	CreatedAt   time.Time
-	ExpiresAt   *time.Time
-	LastUsedAt  *time.Time
+	// Scope, when set, is the folder of the one service space this token
+	// works in: it sees and touches nothing outside it.
+	Scope      NodeID
+	CreatedAt  time.Time
+	ExpiresAt  *time.Time
+	LastUsedAt *time.Time
 }
 
 func (t APIToken) Expired(now time.Time) bool {

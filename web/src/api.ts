@@ -41,8 +41,6 @@ export interface Space {
   artifacts: number;
   lastActivity?: number;
   createdAt: number;
-  /** The service's credential; present only in the answer to creating it. */
-  token?: string;
 }
 
 export interface Crumb {
@@ -179,6 +177,9 @@ export const api = {
 
   listSpaces: () => request<{ spaces: Space[] }>('GET', '/api/spaces'),
   createSpace: (name: string, quotaMB: number) => request<Space>('POST', '/api/spaces', { name, quotaMB }),
+  spaceTokens: (id: string) => request<{ tokens: ApiToken[] }>('GET', `/api/spaces/${id}/tokens`),
+  createSpaceToken: (id: string, input: { name: string; access: TokenAccess; expiresInDays: number }) =>
+    request<ApiToken>('POST', `/api/spaces/${id}/tokens`, input),
   updateSpace: (id: string, quotaMB: number) => request<void>('PATCH', `/api/spaces/${id}`, { quotaMB }),
   listBundles: () => request<{ bundles: BundleInfo[] }>('GET', '/api/bundles'),
   deleteBundle: (id: string) => request<void>('DELETE', `/api/bundles/${id}`),
@@ -225,6 +226,8 @@ export function upload(parent: string, name: string, body: Blob | string, opts: 
 export type TokenAccess = 'read' | 'publish' | 'issue' | 'write';
 
 export interface ApiToken {
+  /** The service space the token is confined to, if any. */
+  space?: string;
   id: string;
   name: string;
   readOnly: boolean;

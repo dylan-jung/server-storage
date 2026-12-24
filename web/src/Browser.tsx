@@ -2,6 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent, type Mo
 import { api, archiveUrl, contentUrl, mainScope, sharePageUrl, upload, ApiError, type Artifact, type Conflict, type Node, type Space } from './api';
 import { NotFound } from './App';
 import { MoveDialog, ShareDialog } from './dialogs';
+import { SpaceDialog } from './Spaces';
 import { ask, EmptyState, FileIcon, Icon, Link, Menu, MenuButton, navigate, toast, useLoad, type MenuItem } from './ui';
 import { copyLink, describeShare } from './dialogs';
 import { errorMessage, formatDate, formatSize, isEditable, kindLabel, kindOf } from './util';
@@ -43,7 +44,7 @@ export function Browser({ folderId, onChange }: { folderId: string; onChange: ()
   const [moving, setMoving] = useState<Node[] | null>(null);
   const [peek, setPeek] = useState<string | null>(null);
   const spaces = useLoad(() => (folderId === 'root' ? api.listSpaces().then((r) => r.spaces) : Promise.resolve([] as Space[])), [folderId]);
-  const [connected, setConnected] = useState<Space | null>(null);
+  const [settings, setSettings] = useState<Space | null>(null);
   const busy = useRef(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const dirInput = useRef<HTMLInputElement>(null);
@@ -225,21 +226,11 @@ export function Browser({ folderId, onChange }: { folderId: string; onChange: ()
     const name = await ask.prompt({ title: 'Connect a service', label: 'Name of the service (it becomes the name of its space)', confirm: 'Create space' });
     if (!name) return;
     try {
-      setConnected(await api.createSpace(name, 0));
+      setSettings(await api.createSpace(name, 0));
     } catch (err) {
       toast(errorMessage(err), 'error');
     }
     reload();
-  };
-  const setLimit = async (s: Space) => {
-    const answer = await ask.prompt({
-      title: `Space of ${s.name}`, label: 'Limit in MB (0 = no limit of its own)',
-      initial: String(Math.round(s.quotaBytes / 1024 / 1024)), confirm: 'Save',
-    });
-    if (answer === null || answer === undefined) return;
-    const mb = Number(answer);
-    if (!Number.isFinite(mb) || mb < 0) return toast('The limit must be a number of megabytes', 'error');
-    void act('Limit saved', () => api.updateSpace(s.id, mb));
   };
   const removeArtifact = async (n: Node) => {
     const ok = await ask.confirm({
@@ -373,7 +364,7 @@ export function Browser({ folderId, onChange }: { folderId: string; onChange: ()
             <button className={view === 'grid' ? 'on' : ''} onClick={() => setViewMode('grid')} aria-label="Grid view"><Icon name="grid" /></button>
           </div>
           {space && <span className="space-note">Filled by {space.name}. Here you look and delete.</span>}
-          {space && <button className="btn" onClick={() => void setLimit(space)}>Space settings</button>}
+          {space && <button className="btn" onClick={() => setSettings(space)}>Space settings</button>}
           {!space && <MenuButton className="btn" label="Create" items={[
             { label: 'New folder', icon: 'folder', onSelect: () => void newFolder() },
             { label: 'New markdown file', icon: 'edit', onSelect: () => void newMarkdown() },
@@ -472,17 +463,6 @@ export function Browser({ folderId, onChange }: { folderId: string; onChange: ()
             <span className="grow" />
             <button className="btn small" onClick={() => void connect()}><Icon name="plus" size={15} /> Connect a service</button>
           </div>
-          {connected?.token && (
-            <div className="space-token">
-              <p><strong>{connected.name}</strong> has a space. Give the service this token; it is shown only now.</p>
-              <div className="space-token-row">
-                <code>{connected.token}</code>
-                <button className="btn small" onClick={() => void copyLink(connected.token!)}><Icon name="copy" size={15} /> Copy</button>
-                <button className="btn small" onClick={() => setConnected(null)}>Done</button>
-              </div>
-              <p className="sub">It reads, freezes and accepts uploads inside "{connected.name}" only.</p>
-            </div>
-          )}
           {(spaces.data ?? []).map((s) => (
             <Link key={s.id} to={folderHref(s.rootId)} className="space-row">
               <span className="space-mark">{s.name.slice(0, 1).toUpperCase()}</span>
@@ -497,7 +477,7 @@ export function Browser({ folderId, onChange }: { folderId: string; onChange: ()
               <span className="space-date">{s.lastActivity ? formatDate(s.lastActivity) : ''}</span>
             </Link>
           ))}
-          {spaces.data?.length === 0 && !connected && <p className="sub spaces-empty">No service is connected yet.</p>}
+          {spaces.data?.length === 0 && <p className="sub spaces-empty">No service is connected yet.</p>}
         </section>
       )}
       </div>
@@ -506,6 +486,7 @@ export function Browser({ folderId, onChange }: { folderId: string; onChange: ()
         : <Peek node={peeked} onClose={() => setPeek(null)} onShare={() => setSharing(peeked)} />
       )}
       </div>
+      {settings && <SpaceDialog space={settings} onClose={() => { setSettings(null); reload(); }} />}
       <p className="foot-line">{q ? `${rows.length} result${rows.length === 1 ? '' : 's'} for "${q}"` : summary}</p>
 
       {dragging && <div className="drop-hint"><Icon name="upload" size={28} /> Drop to upload into "{folder.id === 'root' ? 'My files' : folder.name}"</div>}

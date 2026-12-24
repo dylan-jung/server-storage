@@ -95,6 +95,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/spaces", s.user(s.listSpaces))
 	mux.HandleFunc("POST /api/spaces", s.user(s.createSpace))
 	mux.HandleFunc("PATCH /api/spaces/{id}", s.user(s.updateSpace))
+	mux.HandleFunc("GET /api/spaces/{id}/tokens", s.user(s.listSpaceTokens))
+	mux.HandleFunc("POST /api/spaces/{id}/tokens", s.user(s.createSpaceToken))
 	mux.HandleFunc("GET /api/bundles", s.user(s.listBundles))
 	mux.HandleFunc("POST /api/bundles", s.user(s.createBundle))
 	mux.HandleFunc("DELETE /api/bundles/{id}", s.user(s.deleteBundle))

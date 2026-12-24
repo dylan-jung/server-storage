@@ -113,6 +113,7 @@ var migrations = []string{
 	);
 	ALTER TABLE bundles ADD COLUMN node TEXT NOT NULL DEFAULT '';
 	CREATE INDEX bundles_node ON bundles(node);`,
+	`ALTER TABLE api_tokens ADD COLUMN scope TEXT NOT NULL DEFAULT '';`,
 }
 
 type DB struct {

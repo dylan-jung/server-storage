@@ -3,6 +3,7 @@ package httpapi
 import (
 	"encoding/json"
 	"net/http"
+	"time"
 
 	"github.com/dylan-jung/server-storage/internal/domain"
 	"github.com/dylan-jung/server-storage/internal/usecase"
@@ -17,8 +18,6 @@ type spaceDTO struct {
 	Artifacts    int    `json:"artifacts"`
 	LastActivity int64  `json:"lastActivity,omitempty"`
 	CreatedAt    int64  `json:"createdAt"`
-	// Token is the service's credential, shown once when the space is made.
-	Token string `json:"token,omitempty"`
 }
 
 func toSpace(s domain.Space) spaceDTO {
@@ -74,14 +73,12 @@ func (s *Server) createSpace(w http.ResponseWriter, r *http.Request, p domain.Pr
 	if !readJSON(w, r, &in) {
 		return
 	}
-	space, secret, err := s.Spaces.Create(r.Context(), p, in.Name, int64(in.QuotaMB*1024*1024))
+	space, err := s.Spaces.Create(r.Context(), p, in.Name, int64(in.QuotaMB*1024*1024))
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	dto := toSpace(space)
-	dto.Token = secret
-	writeJSON(w, http.StatusCreated, dto)
+	writeJSON(w, http.StatusCreated, toSpace(space))
 }
 
 func (s *Server) updateSpace(w http.ResponseWriter, r *http.Request, p domain.Principal) {
@@ -125,4 +122,37 @@ func (s *Server) decorate(r *http.Request, p domain.Principal, listing usecase.L
 	if space, ok := s.Spaces.At(r.Context(), listing.Path); ok {
 		out["space"] = toSpace(space)
 	}
+}
+
+func (s *Server) listSpaceTokens(w http.ResponseWriter, r *http.Request, p domain.Principal) {
+	recs, err := s.Spaces.TokensOf(r.Context(), p, r.PathValue("id"))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	out := make([]tokenDTO, len(recs))
+	for i, t := range recs {
+		out[i] = toToken(t, s.Tokens.Expired(t))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"tokens": out})
+}
+
+func (s *Server) createSpaceToken(w http.ResponseWriter, r *http.Request, p domain.Principal) {
+	var in struct {
+		Name          string  `json:"name"`
+		Access        string  `json:"access"`
+		ExpiresInDays float64 `json:"expiresInDays"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	rec, secret, err := s.Spaces.NewToken(r.Context(), p, r.PathValue("id"), in.Name, in.Access,
+		time.Duration(in.ExpiresInDays*24*float64(time.Hour)))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	dto := toToken(rec, false)
+	dto.Token = secret
+	writeJSON(w, http.StatusCreated, dto)
 }

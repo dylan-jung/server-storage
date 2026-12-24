@@ -47,7 +47,7 @@ export function TokensPage() {
             {items.map((t) => (
               <tr key={t.id} className={t.expired ? 'dim' : ''}>
                 <td><span className="name-text"><span>{t.name}</span><span className="sub">created {formatDate(t.createdAt)}</span></span></td>
-                <td>{ACCESS[t.access]}{t.access === 'issue' && <span className="sub"> into {t.uploadsBelow ? `${t.uploadsBelow}/` : 'any folder'}</span>}</td>
+                <td>{ACCESS[t.access]}{t.space && <span className="sub"> in the space of {t.space}</span>}{t.access === 'issue' && !t.space && <span className="sub"> into {t.uploadsBelow ? `${t.uploadsBelow}/` : 'any folder'}</span>}</td>
                 <td className="date">{t.lastUsedAt ? formatDate(t.lastUsedAt) : 'never'}</td>
                 <td className="date">{t.expired ? 'expired' : t.expiresAt ? new Date(t.expiresAt).toLocaleDateString() : 'never'}</td>
                 <td className="actions">

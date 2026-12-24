@@ -30,33 +30,80 @@ type SpaceInfo struct {
 	LastActivity time.Time
 }
 
-// Create makes the space and the one credential its service needs: a token
-// that reads, freezes, and hands out upload tickets inside the space only.
-func (s *Spaces) Create(ctx context.Context, p domain.Principal, rawName string, quota int64) (domain.Space, string, error) {
+// Create makes the space. Its service gets in with tokens made by NewToken.
+func (s *Spaces) Create(ctx context.Context, p domain.Principal, rawName string, quota int64) (domain.Space, error) {
 	if err := requireOwner(p); err != nil {
-		return domain.Space{}, "", err
+		return domain.Space{}, err
 	}
 	if quota < 0 {
-		return domain.Space{}, "", fmt.Errorf("%w: the limit cannot be negative", domain.ErrInvalid)
+		return domain.Space{}, fmt.Errorf("%w: the limit cannot be negative", domain.ErrInvalid)
 	}
 	root, err := s.Library.CreateFolder(ctx, p, domain.RootID, strings.TrimSpace(rawName))
 	if err != nil {
-		return domain.Space{}, "", err
+		return domain.Space{}, err
 	}
 	space := domain.Space{
 		ID: s.Secrets.NewID(), Name: root.Name.String(), Root: root.ID,
 		QuotaBytes: quota, CreatedAt: s.Clock.Now(),
 	}
-	if err := s.Spaces.Insert(ctx, space); err != nil {
-		return domain.Space{}, "", err
-	}
-	_, secret, err := s.Tokens.Create(ctx, p, NewToken{
-		Name: space.Name, ReadOnly: true, Publish: true, Issue: true, IssuePrefix: space.Name,
-	})
+	return space, s.Spaces.Insert(ctx, space)
+}
+
+func (s *Spaces) byID(ctx context.Context, id string) (domain.Space, error) {
+	spaces, err := s.Spaces.List(ctx)
 	if err != nil {
-		return domain.Space{}, "", err
+		return domain.Space{}, err
 	}
-	return space, secret, nil
+	for _, sp := range spaces {
+		if sp.ID == id {
+			return sp, nil
+		}
+	}
+	return domain.Space{}, domain.ErrNotFound
+}
+
+// NewToken makes one more credential for a space. A service may hold
+// several, each with its own rights and its own expiry: one that only
+// reads, one that also freezes, one that also accepts uploads. Every one of
+// them sees nothing outside the space.
+func (s *Spaces) NewToken(ctx context.Context, p domain.Principal, spaceID, name, access string, ttl time.Duration) (domain.APIToken, string, error) {
+	if err := requireOwner(p); err != nil {
+		return domain.APIToken{}, "", err
+	}
+	space, err := s.byID(ctx, spaceID)
+	if err != nil {
+		return domain.APIToken{}, "", err
+	}
+	in := NewToken{Name: name, ReadOnly: true, Scope: space.Root, IssuePrefix: space.Name, TTL: ttl}
+	switch access {
+	case domain.AccessRead:
+	case domain.AccessPublish:
+		in.Publish = true
+	case domain.AccessIssue:
+		in.Publish, in.Issue = true, true
+	default:
+		return domain.APIToken{}, "", fmt.Errorf(`%w: access must be "read", "publish" or "issue"`, domain.ErrInvalid)
+	}
+	return s.Tokens.Create(ctx, p, in)
+}
+
+// TokensOf lists the credentials of one space.
+func (s *Spaces) TokensOf(ctx context.Context, p domain.Principal, spaceID string) ([]domain.APIToken, error) {
+	space, err := s.byID(ctx, spaceID)
+	if err != nil {
+		return nil, err
+	}
+	all, err := s.Tokens.List(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	out := []domain.APIToken{}
+	for _, t := range all {
+		if t.Scope == space.Root {
+			out = append(out, t)
+		}
+	}
+	return out, nil
 }
 
 func (s *Spaces) List(ctx context.Context, p domain.Principal) ([]SpaceInfo, error) {

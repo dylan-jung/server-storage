@@ -157,8 +157,12 @@ func (l *Library) Describe(ctx context.Context, p domain.Principal, id domain.No
 // Resolve finds the node at a path of names below start, e.g. the file
 // "img/logo.png" inside a shared folder. An empty path is start itself.
 func (l *Library) Resolve(ctx context.Context, p domain.Principal, start domain.NodeID, names []string) (domain.NodeID, error) {
-	if _, err := l.readableChain(ctx, p, start); err != nil {
-		return "", err
+	// A token confined to a space names paths from the top like anyone else,
+	// though it cannot read the top: only where the walk ends decides.
+	if p.Scope == "" {
+		if _, err := l.readableChain(ctx, p, start); err != nil {
+			return "", err
+		}
 	}
 	at := start
 	for _, raw := range names {
@@ -172,7 +176,7 @@ func (l *Library) Resolve(ctx context.Context, p domain.Principal, start domain.
 		}
 		at = child.ID
 	}
-	// The walk only went downwards from a readable node, but check anyway.
+	// The end of the walk is what the caller must be allowed to read.
 	if _, err := l.readableChain(ctx, p, at); err != nil {
 		return "", err
 	}

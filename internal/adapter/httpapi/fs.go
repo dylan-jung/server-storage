@@ -146,6 +146,7 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request, p domain.Principal) 
 		"via": via, "name": name, "access": domain.AccessLevel(p.ReadOnly, p.Publish, p.Issue),
 		"canWrite": domain.CanWrite(p), "canPublish": domain.CanPublish(p),
 		"canIssue": domain.MayIssue(p), "uploadsBelow": p.IssuePrefix,
+		"confined": p.Scope != "",
 	})
 }
 
@@ -156,16 +157,21 @@ type tokenDTO struct {
 	Access   string `json:"access"` // read, publish, issue or write
 	// UploadsBelow confines an issue token's upload tickets to this folder.
 	UploadsBelow string `json:"uploadsBelow,omitempty"`
-	CreatedAt    int64  `json:"createdAt"`
-	ExpiresAt    int64  `json:"expiresAt,omitempty"`
-	LastUsedAt   int64  `json:"lastUsedAt,omitempty"`
-	Expired      bool   `json:"expired"`
+	// Space names the service space the token is confined to, if any.
+	Space      string `json:"space,omitempty"`
+	CreatedAt  int64  `json:"createdAt"`
+	ExpiresAt  int64  `json:"expiresAt,omitempty"`
+	LastUsedAt int64  `json:"lastUsedAt,omitempty"`
+	Expired    bool   `json:"expired"`
 	// Token is present only in the reply that creates it.
 	Token string `json:"token,omitempty"`
 }
 
 func toToken(t domain.APIToken, expired bool) tokenDTO {
 	dto := tokenDTO{ID: t.ID, Name: t.Name, ReadOnly: t.ReadOnly, Access: domain.AccessLevel(t.ReadOnly, t.Publish, t.Issue), UploadsBelow: t.IssuePrefix, CreatedAt: t.CreatedAt.UnixMilli(), Expired: expired}
+	if t.Scope != "" {
+		dto.Space = t.IssuePrefix
+	}
 	if t.ExpiresAt != nil {
 		dto.ExpiresAt = t.ExpiresAt.UnixMilli()
 	}

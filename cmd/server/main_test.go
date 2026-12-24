@@ -744,8 +744,31 @@ func TestUploadTickets(t *testing.T) {
 func TestSpaces(t *testing.T) {
 	admin, bot, _ := start(t)
 	made := admin.json("POST", "/api/spaces", map[string]any{"name": "labbook", "quotaMB": 0.001}, 201)
-	auth := "Bearer " + made["token"].(string)
-	root := made["rootId"].(string)
+	root, tokens := made["rootId"].(string), "/api/spaces/"+made["id"].(string)+"/tokens"
+	// One service, several tokens, each with rights of its own.
+	auth := "Bearer " + admin.json("POST", tokens, map[string]any{"name": "server", "access": "issue"}, 201)["token"].(string)
+	reader := "Bearer " + admin.json("POST", tokens, map[string]any{"name": "viewer", "access": "read", "expiresInDays": 7}, 201)["token"].(string)
+	admin.json("POST", tokens, map[string]any{"name": "x", "access": "write"}, 400)
+	if list := admin.json("GET", tokens, nil, 200)["tokens"].([]any); len(list) != 2 {
+		t.Errorf("tokens of the space = %v", list)
+	}
+	rw := "Bearer " + admin.json("POST", "/api/tokens", map[string]any{"name": "rw"}, 201)["token"].(string)
+	bot.do("PUT", "/api/fs/private/plan.txt", strings.NewReader("mine"), "Authorization", rw)
+	// A token of the space sees the space and nothing else.
+	for _, tok := range []string{auth, reader} {
+		for path, want := range map[string]int{
+			"/api/fs/private/plan.txt": 404, "/api/fs/": 404, "/api/fs/labbook?stat": 200,
+			"/api/search?q=plan": 200, "/api/spaces": 403, "/api/usage": 403,
+		} {
+			res, body := bot.do("GET", path, nil, "Authorization", tok)
+			if res.StatusCode != want || strings.Contains(string(body), "plan.txt") {
+				t.Errorf("space token GET %s = %d %s, want %d", path, res.StatusCode, body, want)
+			}
+		}
+		if res, _ := bot.do("PUT", "/api/fs/labbook/direct.txt", strings.NewReader("x"), "Authorization", tok); res.StatusCode != 403 {
+			t.Errorf("space token writing directly = %d", res.StatusCode)
+		}
+	}
 	admin.json("POST", "/api/spaces", map[string]any{"name": "labbook"}, 409)
 
 	post := func(url string, in map[string]any, headers ...string) (int, map[string]any) {
@@ -759,6 +782,12 @@ func TestSpaces(t *testing.T) {
 	// The service's token works inside its space and nowhere else.
 	if code, _ := post("/api/uploads", map[string]any{"prefix": "elsewhere/x"}, "Authorization", auth); code != 403 {
 		t.Errorf("ticket outside the space = %d", code)
+	}
+	if code, _ := post("/api/uploads", map[string]any{"prefix": "labbook/vision/r0"}, "Authorization", reader); code != 403 {
+		t.Errorf("ticket from the read-only token = %d", code)
+	}
+	if code, _ := post("/api/bundles", map[string]any{"path": "private"}, "Authorization", auth); code != 404 {
+		t.Errorf("freezing outside the space = %d", code)
 	}
 	code, ticket := post("/api/uploads", map[string]any{"prefix": "labbook/vision/r1"}, "Authorization", auth)
 	if code != 201 {
