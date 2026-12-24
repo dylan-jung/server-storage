@@ -1,20 +1,20 @@
 ---
-name: server-storage
-description: Upload, download, list and share files and whole folders on the user's server-storage instance (a self-hosted file store). Use when asked to put a file or folder "on storage", fetch something from it, publish a share link for a report or build output, or keep artifacts somewhere other people or other sessions can reach.
+name: cabinet
+description: Upload, download, list and share files and whole folders on the user's cabinet instance (a self-hosted file store). Use when asked to put a file or folder "on storage", fetch something from it, publish a share link for a report or build output, or keep artifacts somewhere other people or other sessions can reach.
 ---
 
-# server-storage
+# cabinet
 
-`scripts/server_storage.py` (next to this file) talks to the server. It needs
+`scripts/cabinet.py` (next to this file) talks to the server. It needs
 Python 3.9+ and nothing else. It reads two environment variables:
 
-- `STORAGE_URL`: the server address, e.g. `https://storage.example.com`
-- `STORAGE_TOKEN`: an API token, which starts with `sst_`
+- `CABINET_URL`: the server address, e.g. `https://storage.example.com`
+- `CABINET_TOKEN`: an API token, which starts with `cab_`
 
 If they are not set it uses what `login` saved in
-`~/.config/server-storage/config.json`. If neither exists, ask the user to make
+`~/.config/cabinet/config.json`. If neither exists, ask the user to make
 a token on the server's "API tokens" page and to run
-`python scripts/server_storage.py login <server address>` themselves (it asks
+`python scripts/cabinet.py login <server address>` themselves (it asks
 for the token without showing it). Never print the token or write it into a
 file you commit.
 
@@ -32,7 +32,7 @@ Folders work the same way: `put ./out builds/42` makes the remote folder
 ## Commands
 
 ```sh
-S="python <this skill's directory>/scripts/server_storage.py"
+S="python <this skill's directory>/scripts/cabinet.py"
 
 $S put ./out builds/42            # upload a folder (or a file), recursively
 $S get builds/42 ./copy           # download a folder (or a file), same structure
@@ -104,9 +104,9 @@ $S unpublish <address>         # delete for good; only when the user asks
 
 ```python
 import sys; sys.path.insert(0, "<this skill's directory>/scripts")
-from server_storage import Storage, StorageError
+from cabinet import Cabinet, CabinetError
 
-s = Storage()
+s = Cabinet()
 s.upload("./out", "builds/42")
 s.write_text("builds/42/STATUS", "ok\n")
 for path, node in s.walk("builds/42"):

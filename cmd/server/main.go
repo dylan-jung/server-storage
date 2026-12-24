@@ -15,16 +15,16 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/dylan-jung/server-storage/internal/adapter/blob/cloud"
-	"github.com/dylan-jung/server-storage/internal/adapter/blob/local"
-	"github.com/dylan-jung/server-storage/internal/adapter/crypto"
-	"github.com/dylan-jung/server-storage/internal/adapter/httpapi"
-	"github.com/dylan-jung/server-storage/internal/adapter/sqlite"
-	"github.com/dylan-jung/server-storage/internal/domain"
-	"github.com/dylan-jung/server-storage/internal/infra/config"
-	"github.com/dylan-jung/server-storage/internal/usecase"
-	"github.com/dylan-jung/server-storage/internal/usecase/port"
-	"github.com/dylan-jung/server-storage/web"
+	"github.com/dylan-jung/cabinet/internal/adapter/blob/cloud"
+	"github.com/dylan-jung/cabinet/internal/adapter/blob/local"
+	"github.com/dylan-jung/cabinet/internal/adapter/crypto"
+	"github.com/dylan-jung/cabinet/internal/adapter/httpapi"
+	"github.com/dylan-jung/cabinet/internal/adapter/sqlite"
+	"github.com/dylan-jung/cabinet/internal/domain"
+	"github.com/dylan-jung/cabinet/internal/infra/config"
+	"github.com/dylan-jung/cabinet/internal/usecase"
+	"github.com/dylan-jung/cabinet/internal/usecase/port"
+	"github.com/dylan-jung/cabinet/web"
 )
 
 func main() {

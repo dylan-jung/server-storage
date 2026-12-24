@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"strings"
 
-	"github.com/dylan-jung/server-storage/internal/domain"
+	"github.com/dylan-jung/cabinet/internal/domain"
 )
 
 type Nodes struct{ db *sql.DB }

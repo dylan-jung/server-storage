@@ -14,7 +14,7 @@ import (
 	"testing"
 )
 
-const module = "github.com/dylan-jung/server-storage"
+const module = "github.com/dylan-jung/cabinet"
 
 func isStdlib(imp string) bool {
 	first, _, _ := strings.Cut(imp, "/")

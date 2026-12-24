@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/dylan-jung/server-storage/internal/adapter/blob/blobtest"
+	"github.com/dylan-jung/cabinet/internal/adapter/blob/blobtest"
 )
 
 // The in-memory bucket exercises the same code path every cloud driver uses.

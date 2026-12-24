@@ -6,12 +6,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dylan-jung/server-storage/internal/domain"
-	"github.com/dylan-jung/server-storage/internal/usecase/port"
+	"github.com/dylan-jung/cabinet/internal/domain"
+	"github.com/dylan-jung/cabinet/internal/usecase/port"
 )
 
 // TokenPrefix makes a leaked token recognisable in logs and secret scanners.
-const TokenPrefix = "sst_"
+const TokenPrefix = "cab_"
 
 // Tokens manages API tokens: credentials for programs and agents.
 type Tokens struct {

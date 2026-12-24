@@ -16,7 +16,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dylan-jung/server-storage/internal/infra/config"
+	"github.com/dylan-jung/cabinet/internal/infra/config"
 )
 
 // These tests drive the real wiring (SQLite + local disk) over HTTP.
@@ -344,7 +344,7 @@ func TestTokensAndPaths(t *testing.T) {
 	made := admin.json("POST", "/api/tokens", map[string]any{"name": "ci"}, 201)
 	rw := "Bearer " + made["token"].(string)
 	ro := "Bearer " + admin.json("POST", "/api/tokens", map[string]any{"name": "viewer", "readOnly": true}, 201)["token"].(string)
-	if !strings.HasPrefix(made["token"].(string), "sst_") {
+	if !strings.HasPrefix(made["token"].(string), "cab_") {
 		t.Errorf("token format: %v", made["token"])
 	}
 	if list := admin.json("GET", "/api/tokens", nil, 200)["tokens"].([]any); len(list) != 2 || list[0].(map[string]any)["token"] != nil {
@@ -401,7 +401,7 @@ func TestTokensAndPaths(t *testing.T) {
 		{"POST", "/api/fs/new", ro, 403},
 		{"GET", "/api/tokens", rw, 403},
 		{"POST", "/api/tokens", rw, 403},
-		{"GET", file, "Bearer sst_wrong", 404},
+		{"GET", file, "Bearer cab_wrong", 404},
 		{"GET", file, "", 404},
 		{"PUT", "/api/fs/x.txt", "", 401},
 		{"GET", "/api/fs/../etc/passwd", rw, 404},
@@ -492,7 +492,7 @@ func TestBundles(t *testing.T) {
 		!strings.Contains(string(body), `"access":"publish"`) || !strings.Contains(string(body), `"name":"labbook"`) || !strings.Contains(string(body), `"canWrite":false`) {
 		t.Errorf("me = %d %s", res.StatusCode, body)
 	}
-	if res, _ := bot.do("GET", "/api/me", nil, "Authorization", "Bearer sst_wrong"); res.StatusCode != 401 {
+	if res, _ := bot.do("GET", "/api/me", nil, "Authorization", "Bearer cab_wrong"); res.StatusCode != 401 {
 		t.Errorf("me with a bad token = %d", res.StatusCode)
 	}
 	if res, _ := bot.do("PUT", "/api/fs/"+run+"/x.txt", strings.NewReader("x"), "Authorization", pub); res.StatusCode != 403 {
@@ -687,7 +687,7 @@ func TestUploadTickets(t *testing.T) {
 	}
 
 	code, made := issue(issuer, map[string]any{"prefix": "labbook/p/r1", "ttlSeconds": 300})
-	if code != 201 || !strings.HasPrefix(made["ticket"].(string), "sut_") || !strings.HasSuffix(made["putUrl"].(string), "/u/"+made["ticket"].(string)+"/") {
+	if code != 201 || !strings.HasPrefix(made["ticket"].(string), "cabu_") || !strings.HasSuffix(made["putUrl"].(string), "/u/"+made["ticket"].(string)+"/") {
 		t.Fatalf("issue = %d %v", code, made)
 	}
 	u := "/u/" + made["ticket"].(string) + "/"
@@ -711,7 +711,7 @@ func TestUploadTickets(t *testing.T) {
 	if res, _ := bot.do("GET", "/api/fs/secret/plan.txt", nil, "Authorization", "Bearer "+made["ticket"].(string)); res.StatusCode != 404 {
 		t.Errorf("a ticket used as a token = %d", res.StatusCode)
 	}
-	if res, _ := bot.do("PUT", "/u/sut_wrong/a.txt", strings.NewReader("x")); res.StatusCode != 404 {
+	if res, _ := bot.do("PUT", "/u/cabu_wrong/a.txt", strings.NewReader("x")); res.StatusCode != 404 {
 		t.Errorf("a wrong ticket = %d", res.StatusCode)
 	}
 

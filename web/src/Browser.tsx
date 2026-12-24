@@ -35,7 +35,7 @@ export function Browser({ folderId, onChange }: { folderId: string; onChange: ()
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<Node[] | null>(null);
   const [sort, setSort] = useState<{ by: Sort; desc: boolean }>({ by: 'name', desc: false });
-  const [view, setView] = useState<View>(() => (localStorage.getItem('ss-view') as View) || 'list');
+  const [view, setView] = useState<View>(() => (localStorage.getItem('cabinet-view') as View) || 'list');
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [uploads, setUploads] = useState<UploadRow[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -292,7 +292,7 @@ export function Browser({ folderId, onChange }: { folderId: string; onChange: ()
   const arrow = (by: Sort) => (sort.by === by && !results ? (sort.desc ? ' ↓' : ' ↑') : '');
   const setViewMode = (v: View) => {
     setView(v);
-    localStorage.setItem('ss-view', v);
+    localStorage.setItem('cabinet-view', v);
   };
 
   const artifactCount = children.filter((n) => n.artifact).length;

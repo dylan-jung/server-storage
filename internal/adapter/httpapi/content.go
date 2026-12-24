@@ -11,8 +11,8 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/dylan-jung/server-storage/internal/domain"
-	"github.com/dylan-jung/server-storage/internal/usecase"
+	"github.com/dylan-jung/cabinet/internal/domain"
+	"github.com/dylan-jung/cabinet/internal/usecase"
 )
 
 // activeTypes are formats a browser would run as a page of this site.

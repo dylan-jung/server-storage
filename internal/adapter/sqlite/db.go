@@ -11,7 +11,7 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"github.com/dylan-jung/server-storage/internal/domain"
+	"github.com/dylan-jung/cabinet/internal/domain"
 )
 
 // migrations are applied in order; the index of the last one applied is kept

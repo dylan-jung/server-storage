@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dylan-jung/server-storage/internal/adapter/blob/blobtest"
+	"github.com/dylan-jung/cabinet/internal/adapter/blob/blobtest"
 )
 
 func TestContract(t *testing.T) {

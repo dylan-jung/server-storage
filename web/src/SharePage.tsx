@@ -41,7 +41,7 @@ function Frame({ children, expiresAt }: { children: ReactNode; expiresAt?: numbe
     <div className="share">
       <header className="share-top">
         <span className="brand">
-          storage<span>/</span>
+          cabinet
         </span>
         <span className="muted small">
           Shared with you{expiresAt ? ` · available until ${new Date(expiresAt).toLocaleString()}` : ''}

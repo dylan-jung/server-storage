@@ -1,4 +1,4 @@
-# server-storage
+# cabinet
 
 A self-hosted file storage and sharing server: one binary with a web UI.
 
@@ -62,7 +62,7 @@ blobs are nameless.
 ## For scripts and agents
 
 Create a token on the **API tokens** page and send it as
-`Authorization: Bearer sst_…`. A token can be read-only and can expire; tokens
+`Authorization: Bearer cab_…`. A token can be read-only and can expire; tokens
 cannot create other tokens. Files are addressed by path:
 
 | Request | Does |
@@ -73,17 +73,17 @@ cannot create other tokens. Files are addressed by path:
 | `DELETE /api/fs/<path>` | Move to the trash |
 
 ```sh
-curl -T report.pdf -H "Authorization: Bearer $STORAGE_TOKEN" https://storage.example.com/api/fs/reports/2026/report.pdf
+curl -T report.pdf -H "Authorization: Bearer $CABINET_TOKEN" https://storage.example.com/api/fs/reports/2026/report.pdf
 ```
 
-`sdk/python/server_storage.py` wraps this for Python and the shell, with
+`sdk/python/cabinet.py` wraps this for Python and the shell, with
 recursive folder upload and download; it is one file with no dependencies:
 
 ```sh
-export STORAGE_URL=https://storage.example.com STORAGE_TOKEN=sst_…
-python server_storage.py put ./out builds/42     # only changed files are sent again
-python server_storage.py get builds/42 ./copy
-python server_storage.py share builds/42 --hours 24
+export CABINET_URL=https://storage.example.com CABINET_TOKEN=cab_…
+python cabinet.py put ./out builds/42     # only changed files are sent again
+python cabinet.py get builds/42 ./copy
+python cabinet.py share builds/42 --hours 24
 ```
 
 A token has one of three access levels: `write` (everything), `read`, or
@@ -164,15 +164,15 @@ and each file's `mediaType`, `size`, `sha256` come from the server. A manifest
 that describes a file that is not there is refused. Bundles share stored content
 with the library instead of copying it, and what they hold counts toward the quota.
 
-`server_storage.py publish <folder> --to project/experiment/run --title "..."`
+`cabinet.py publish <folder> --to project/experiment/run --title "..."`
 uploads, writes the manifest, freezes and prints the address; `fetch <address>
 <folder>` downloads and verifies a bundle without a token; `login` saves the
-address and token in `~/.config/server-storage/config.json`.
+address and token in `~/.config/cabinet/config.json`.
 
 Separately, `POST /api/fs/<path>?seal` locks a file or folder in the library
 itself against any change (it can then only be deleted whole, from the web UI).
 
-`skills/server-storage/` is the same client packaged as an agent skill: copy
+`skills/cabinet/` is the same client packaged as an agent skill: copy
 the folder into an agent's skills directory.
 
 ## Maintenance commands

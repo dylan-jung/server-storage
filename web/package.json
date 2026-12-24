@@ -1,5 +1,5 @@
 {
-  "name": "server-storage-web",
+  "name": "cabinet-web",
   "private": true,
   "type": "module",
   "scripts": {

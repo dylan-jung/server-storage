@@ -1,4 +1,4 @@
-module github.com/dylan-jung/server-storage
+module github.com/dylan-jung/cabinet
 
 go 1.27
 

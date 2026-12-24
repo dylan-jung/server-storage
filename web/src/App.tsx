@@ -71,7 +71,7 @@ function AdminApp({ path }: { path: string }) {
   return (
     <div className="app">
       <header className="topbar">
-        <Link to="/" className="brand">storage<span>/</span></Link>
+        <Link to="/" className="brand">cabinet</Link>
         <nav className="nav">
           {nav('/', 'files', 'files', 'My files')}
           {nav('/shares', 'shares', 'link', 'Shared links')}
@@ -132,7 +132,7 @@ function AuthForm({ mode, onDone }: { mode: 'setup' | 'login'; onDone: () => voi
     <div className="center-screen">
       <form onSubmit={submit} className="auth-card form">
         <div className="brand">
-          storage<span>/</span>
+          cabinet
         </div>
         <h1>{mode === 'setup' ? 'Create the admin account' : 'Log in'}</h1>
         {mode === 'setup' && (

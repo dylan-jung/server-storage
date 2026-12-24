@@ -21,7 +21,7 @@ import (
 	_ "gocloud.dev/blob/s3blob"
 	"gocloud.dev/gcerrors"
 
-	"github.com/dylan-jung/server-storage/internal/domain"
+	"github.com/dylan-jung/cabinet/internal/domain"
 )
 
 type Store struct {

@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dylan-jung/server-storage/internal/domain"
-	"github.com/dylan-jung/server-storage/internal/usecase"
+	"github.com/dylan-jung/cabinet/internal/domain"
+	"github.com/dylan-jung/cabinet/internal/usecase"
 )
 
 type Server struct {
@@ -33,7 +33,7 @@ type Server struct {
 	TrustProxy bool
 }
 
-const sessionCookie = "ss_session"
+const sessionCookie = "cabinet_session"
 
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()

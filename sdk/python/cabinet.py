@@ -1,28 +1,28 @@
-"""Client for a server-storage instance: upload and download files and whole
+"""Client for a cabinet instance: upload and download files and whole
 folders by path.
 
 One file, standard library only. Use it as a module::
 
-    from server_storage import Storage
-    s = Storage()                      # reads STORAGE_URL and STORAGE_TOKEN
+    from cabinet import Cabinet
+    s = Cabinet()                      # reads CABINET_URL and CABINET_TOKEN
     s.upload("./report", "projects/report")     # a folder, recursively
     s.download("projects/report", "./copy")
     print(s.share("projects/report", expires_in_hours=24))
 
 or from a shell::
 
-    python server_storage.py put ./report projects/report
-    python server_storage.py get projects/report ./copy
-    python server_storage.py ls projects
-    python server_storage.py publish ./out --to vision/aug-sweep/run-7 --title "Aug sweep"
+    python cabinet.py put ./report projects/report
+    python cabinet.py get projects/report ./copy
+    python cabinet.py ls projects
+    python cabinet.py publish ./out --to vision/aug-sweep/run-7 --title "Aug sweep"
 
 ``publish`` is for finished results: it uploads a folder (or one file) and
 freezes it into a bundle, a copy that never changes, and prints the bundle's
 address. Anyone with that address can read it; it does not expire.
 
 The address and token come from the arguments, else from the environment
-(``STORAGE_URL``, ``STORAGE_TOKEN``), else from the file ``login`` writes:
-``~/.config/server-storage/config.json``.
+(``CABINET_URL``, ``CABINET_TOKEN``), else from the file ``login`` writes:
+``~/.config/cabinet/config.json``.
 
 Remote paths are relative to the top of the library, with "/" between names;
 "" is the top itself. A remote path always names the thing itself, never the
@@ -47,17 +47,17 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Iterator
 
-__all__ = ["Storage", "StorageError", "fetch", "MANIFEST", "MANIFEST_SCHEMA", "CONFIG_PATH"]
-__version__ = "0.3.0"
+__all__ = ["Cabinet", "CabinetError", "fetch", "MANIFEST", "MANIFEST_SCHEMA", "CONFIG_PATH"]
+__version__ = "0.4.0"
 
 MANIFEST = "manifest.json"
 MANIFEST_SCHEMA = "labbook-artifact/1"
-CONFIG_PATH = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "server-storage" / "config.json"
+CONFIG_PATH = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "cabinet" / "config.json"
 
 _CHUNK = 1024 * 1024
 
 
-class StorageError(Exception):
+class CabinetError(Exception):
     """The server refused a request. ``status`` is the HTTP status and ``code``
     a stable word such as ``not_found``, ``conflict`` or ``quota_exceeded``."""
 
@@ -109,17 +109,17 @@ def _raw(link: str, rel: str) -> str:
     return link.rstrip("/") + "/raw/" + "/".join(urllib.parse.quote(p, safe="") for p in _clean(rel))
 
 
-class Storage:
+class Cabinet:
     """A connection to one server. Safe to share between threads."""
 
     def __init__(self, url: str | None = None, token: str | None = None, *, timeout: float = 60):
         saved = _config()
-        url = url or os.environ.get("STORAGE_URL") or saved.get("url")
-        token = token or os.environ.get("STORAGE_TOKEN") or saved.get("token")
+        url = url or os.environ.get("CABINET_URL") or saved.get("url")
+        token = token or os.environ.get("CABINET_TOKEN") or saved.get("token")
         if not url:
-            raise ValueError("no server address: pass url=, set STORAGE_URL, or run the login command")
+            raise ValueError("no server address: pass url=, set CABINET_URL, or run the login command")
         if not token:
-            raise ValueError("no API token: pass token=, set STORAGE_TOKEN, or run the login command")
+            raise ValueError("no API token: pass token=, set CABINET_TOKEN, or run the login command")
         self.url = url.rstrip("/")
         self._token = token
         self.timeout = timeout
@@ -133,7 +133,7 @@ class Storage:
     def _open(self, method: str, url: str, body: Any = None, headers: dict[str, str] | None = None):
         req = urllib.request.Request(url, data=body, method=method)
         req.add_header("Authorization", f"Bearer {self._token}")
-        req.add_header("User-Agent", f"server-storage-python/{__version__}")
+        req.add_header("User-Agent", f"cabinet-python/{__version__}")
         for k, v in (headers or {}).items():
             req.add_header(k, v)
         try:
@@ -149,7 +149,7 @@ class Storage:
                 # The server answers "not found" for a bad token too, so as not
                 # to reveal what exists. Say so, or the error misleads.
                 message = (message or "not found") + "; check the path and the token"
-            raise StorageError(e.code, code, message or e.reason) from None
+            raise CabinetError(e.code, code, message or e.reason) from None
 
     def _json(self, method: str, url: str, payload: Any = None) -> Any:
         body = headers = None
@@ -169,7 +169,7 @@ class Storage:
         try:
             self.stat(remote)
             return True
-        except StorageError as e:
+        except CabinetError as e:
             if e.status == 404:
                 return False
             raise
@@ -415,12 +415,12 @@ def fetch(url: str, local: str | os.PathLike, *, timeout: float = 60) -> dict:
     url = url.rstrip("/")
 
     def get(address: str):
-        req = urllib.request.Request(address, headers={"User-Agent": f"server-storage-python/{__version__}"})
+        req = urllib.request.Request(address, headers={"User-Agent": f"cabinet-python/{__version__}"})
         try:
             return urllib.request.urlopen(req, timeout=timeout)
         except urllib.error.HTTPError as e:
             why = {404: "there is nothing at this address", 410: "it was deleted by its owner"}.get(e.code, "the server refused")
-            raise StorageError(e.code, {404: "not_found", 410: "gone"}.get(e.code, "error"), f"cannot read {address}: {why}") from None
+            raise CabinetError(e.code, {404: "not_found", 410: "gone"}.get(e.code, "error"), f"cannot read {address}: {why}") from None
 
     with get(f"{url}/{MANIFEST}") as res:
         manifest = json.loads(res.read())
@@ -437,7 +437,7 @@ def fetch(url: str, local: str | os.PathLike, *, timeout: float = 60) -> dict:
             with os.fdopen(fd, "wb") as out, get(_raw(url, entry["path"])) as res:
                 shutil.copyfileobj(res, out, _CHUNK)
             if _sha256(Path(tmp)) != entry["sha256"]:
-                raise StorageError(200, "mismatch", f"{entry['path']} does not match the manifest")
+                raise CabinetError(200, "mismatch", f"{entry['path']} does not match the manifest")
             os.replace(tmp, target)
         except BaseException:
             Path(tmp).unlink(missing_ok=True)
@@ -448,7 +448,7 @@ def fetch(url: str, local: str | os.PathLike, *, timeout: float = 60) -> dict:
 def login(url: str, token: str) -> Path:
     """Check an address and token against the server and save them for later
     runs, readable by this user only."""
-    Storage(url, token).usage()
+    Cabinet(url, token).usage()
     CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(CONFIG_PATH, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
@@ -468,9 +468,10 @@ def _human(n: int) -> str:
     return ""
 
 
+
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="server_storage", description="Upload and download files and folders.",
-                                 epilog="Set STORAGE_URL and STORAGE_TOKEN in the environment, or run the login command once.")
+    ap = argparse.ArgumentParser(prog="cabinet", description="Upload and download files and folders.",
+                                 epilog="Set CABINET_URL and CABINET_TOKEN in the environment, or run the login command once.")
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("put", help="upload a file or a whole folder")
     p.add_argument("local"); p.add_argument("remote", help="the path it will have on the server")
@@ -517,7 +518,7 @@ def main(argv: list[str] | None = None) -> int:
             token = args.token or getpass.getpass("API token (from the API tokens page): ").strip()
             print(f"saved to {login(url, token)}")
             return 0
-        s = Storage()
+        s = Cabinet()
         if args.cmd == "seal":
             s.seal(args.remote)
         elif args.cmd == "publish":
@@ -562,7 +563,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.cmd == "usage":
             u = s.usage()
             print(f"{_human(u['bytes'])} in {u['files']} file(s)" + (f" of {_human(u['quota'])}" if u.get("quota") else ""))
-    except (StorageError, OSError, ValueError) as e:
+    except (CabinetError, OSError, ValueError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
     return 0

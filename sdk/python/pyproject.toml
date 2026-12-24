@@ -3,14 +3,14 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "server-storage"
-version = "0.3.0"
-description = "Client for a server-storage instance: upload and download files and folders by path"
+name = "cabinet"
+version = "0.4.0"
+description = "Client for a cabinet instance: upload and download files and folders by path"
 requires-python = ">=3.9"
 dependencies = []
 
 [project.scripts]
-server-storage = "server_storage:main"
+cabinet = "cabinet:main"
 
 [tool.setuptools]
-py-modules = ["server_storage"]
+py-modules = ["cabinet"]

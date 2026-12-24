@@ -4,7 +4,7 @@ import (
 	"context"
 	"database/sql"
 
-	"github.com/dylan-jung/server-storage/internal/domain"
+	"github.com/dylan-jung/cabinet/internal/domain"
 )
 
 type Spaces struct{ db *sql.DB }

@@ -4,8 +4,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/dylan-jung/server-storage/internal/domain"
-	"github.com/dylan-jung/server-storage/internal/usecase"
+	"github.com/dylan-jung/cabinet/internal/domain"
+	"github.com/dylan-jung/cabinet/internal/usecase"
 )
 
 type nodeDTO struct {

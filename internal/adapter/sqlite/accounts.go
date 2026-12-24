@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"time"
 
-	"github.com/dylan-jung/server-storage/internal/domain"
+	"github.com/dylan-jung/cabinet/internal/domain"
 )
 
 type Users struct{ db *sql.DB }

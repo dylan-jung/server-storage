@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dylan-jung/server-storage/internal/domain"
+	"github.com/dylan-jung/cabinet/internal/domain"
 )
 
 type Bundles struct{ db *sql.DB }

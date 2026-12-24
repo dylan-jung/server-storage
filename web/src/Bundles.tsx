@@ -143,7 +143,7 @@ export function PublishedPage({ onChange }: { onChange: () => void }) {
       <p className="meta-line muted">Frozen copies of results. Anyone with an address can read it; the content never changes.</p>
       {list.data && items.length === 0 ? (
         <EmptyState icon="files" title="Nothing published yet">
-          Run <span className="mono">server_storage.py publish &lt;folder&gt; --to project/experiment/run</span> to freeze a folder of results.
+          Run <span className="mono">cabinet.py publish &lt;folder&gt; --to project/experiment/run</span> to freeze a folder of results.
         </EmptyState>
       ) : (
         <table className="files">

@@ -5,8 +5,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dylan-jung/server-storage/internal/domain"
-	"github.com/dylan-jung/server-storage/internal/usecase"
+	"github.com/dylan-jung/cabinet/internal/domain"
+	"github.com/dylan-jung/cabinet/internal/usecase"
 )
 
 // pathNames splits the {path...} of a request into names; "" is the root.

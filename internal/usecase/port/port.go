@@ -7,7 +7,7 @@ import (
 	"io"
 	"time"
 
-	"github.com/dylan-jung/server-storage/internal/domain"
+	"github.com/dylan-jung/cabinet/internal/domain"
 )
 
 // BlobStore keeps file contents under opaque keys. It is deliberately the

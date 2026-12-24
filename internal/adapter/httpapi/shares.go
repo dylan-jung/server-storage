@@ -8,8 +8,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/dylan-jung/server-storage/internal/domain"
-	"github.com/dylan-jung/server-storage/internal/usecase"
+	"github.com/dylan-jung/cabinet/internal/domain"
+	"github.com/dylan-jung/cabinet/internal/usecase"
 )
 
 type shareDTO struct {
@@ -90,7 +90,7 @@ func (s *Server) revokeShare(w http.ResponseWriter, r *http.Request, p domain.Pr
 // one per share, derived from its token.
 func grantCookie(token string) string {
 	sum := sha256.Sum256([]byte(token))
-	return "ss_grant_" + hex.EncodeToString(sum[:8])
+	return "cabinet_grant_" + hex.EncodeToString(sum[:8])
 }
 
 func grantOf(r *http.Request) string {

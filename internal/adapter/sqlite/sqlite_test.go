@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dylan-jung/server-storage/internal/domain"
+	"github.com/dylan-jung/cabinet/internal/domain"
 )
 
 var ctx = context.Background()

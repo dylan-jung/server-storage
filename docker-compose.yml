@@ -1,9 +1,9 @@
 services:
-  server-storage:
+  cabinet:
     build: .
     restart: always
     volumes:
-      - storage-data:/data
+      - cabinet-data:/data
     environment:
       # Behind nginx-proxy: believe its X-Forwarded-* headers.
       TRUST_PROXY: "true"
@@ -21,7 +21,7 @@ services:
 
 volumes:
   # Database and (with local storage) all file contents. Back this up.
-  storage-data:
+  cabinet-data:
 
 networks:
   default:
