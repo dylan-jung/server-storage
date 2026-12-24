@@ -86,6 +86,12 @@ python server_storage.py get builds/42 ./copy
 python server_storage.py share builds/42 --hours 24
 ```
 
+A token has one of three access levels: `write` (everything), `read`, or
+`publish` (read, plus freezing bundles; it cannot upload, change or delete
+anything, so it suits a service that only browses and publishes).
+`GET /api/me` tells a caller whether its credential works and what it may do:
+`{"via":"token","name":"...","access":"publish","canWrite":false,"canPublish":true}`.
+
 ### Publishing results that must not change
 
 A **bundle** is a frozen copy of a folder (or one file). It keeps the content

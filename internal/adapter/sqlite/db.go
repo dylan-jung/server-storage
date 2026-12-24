@@ -91,6 +91,7 @@ var migrations = []string{
 		PRIMARY KEY (bundle_id, path)
 	);
 	CREATE INDEX bundle_files_blob ON bundle_files(blob_key);`,
+	`ALTER TABLE api_tokens ADD COLUMN publish INTEGER NOT NULL DEFAULT 0;`,
 }
 
 type DB struct {

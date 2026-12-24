@@ -23,6 +23,7 @@ type Tokens struct {
 type NewToken struct {
 	Name     string
 	ReadOnly bool
+	Publish  bool          // with ReadOnly: may also freeze bundles
 	TTL      time.Duration // 0 = never expires
 }
 
@@ -58,6 +59,7 @@ func (t *Tokens) Create(ctx context.Context, p domain.Principal, in NewToken) (d
 		Name:      name,
 		TokenHash: t.Secrets.HashToken(secret),
 		ReadOnly:  in.ReadOnly,
+		Publish:   in.ReadOnly && in.Publish,
 		CreatedAt: now,
 	}
 	if in.TTL > 0 {
@@ -100,5 +102,5 @@ func (t *Tokens) Authenticate(ctx context.Context, secret string) domain.Princip
 	if rec.LastUsedAt == nil || now.Sub(*rec.LastUsedAt) > time.Minute {
 		_ = t.Tokens.Touch(ctx, rec.ID, now)
 	}
-	return domain.Principal{Kind: domain.PrincipalAdmin, UserID: "token:" + rec.ID, ViaToken: true, ReadOnly: rec.ReadOnly}
+	return domain.Principal{Kind: domain.PrincipalAdmin, UserID: "token:" + rec.ID, ViaToken: true, ReadOnly: rec.ReadOnly, Publish: rec.Publish, Label: rec.Name}
 }

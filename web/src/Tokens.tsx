@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { api, type ApiToken } from './api';
+import { api, type ApiToken, type TokenAccess } from './api';
 import { ask, Dialog, EmptyState, Icon, toast, useLoad } from './ui';
 import { copyText, errorMessage, formatDate } from './util';
 
@@ -47,7 +47,7 @@ export function TokensPage() {
             {items.map((t) => (
               <tr key={t.id} className={t.expired ? 'dim' : ''}>
                 <td><span className="name-text"><span>{t.name}</span><span className="sub">created {formatDate(t.createdAt)}</span></span></td>
-                <td>{t.readOnly ? 'Read only' : 'Read and write'}</td>
+                <td>{ACCESS[t.access]}</td>
                 <td className="date">{t.lastUsedAt ? formatDate(t.lastUsedAt) : 'never'}</td>
                 <td className="date">{t.expired ? 'expired' : t.expiresAt ? new Date(t.expiresAt).toLocaleDateString() : 'never'}</td>
                 <td className="actions">
@@ -84,14 +84,16 @@ export function TokensPage() {
   );
 }
 
+const ACCESS: Record<TokenAccess, string> = { write: 'Read and write', publish: 'Read and publish', read: 'Read only' };
+
 function CreateToken({ onClose, onCreated }: { onClose: () => void; onCreated: (t: ApiToken) => void }) {
   const [name, setName] = useState('');
-  const [readOnly, setReadOnly] = useState(false);
+  const [access, setAccess] = useState<TokenAccess>('write');
   const [days, setDays] = useState(0);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     try {
-      onCreated(await api.createToken({ name, readOnly, expiresInDays: days }));
+      onCreated(await api.createToken({ name, access, expiresInDays: days }));
     } catch (err) {
       toast(errorMessage(err), 'error');
     }
@@ -106,9 +108,8 @@ function CreateToken({ onClose, onCreated }: { onClose: () => void; onCreated: (
         <div className="form-row">
           <label className="field">
             <span>Access</span>
-            <select className="input" value={readOnly ? 'ro' : 'rw'} onChange={(e) => setReadOnly(e.target.value === 'ro')}>
-              <option value="rw">Read and write</option>
-              <option value="ro">Read only</option>
+            <select className="input" value={access} onChange={(e) => setAccess(e.target.value as TokenAccess)}>
+              {(Object.keys(ACCESS) as TokenAccess[]).map((a) => <option key={a} value={a}>{ACCESS[a]}</option>)}
             </select>
           </label>
           <label className="field">

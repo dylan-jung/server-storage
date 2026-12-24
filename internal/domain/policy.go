@@ -47,3 +47,10 @@ func Sealed(chain []Node) bool {
 	}
 	return false
 }
+
+// CanPublish reports whether p may freeze content into a bundle. That adds
+// a public address but changes and removes nothing, so it can be granted
+// to a caller that may not write.
+func CanPublish(p Principal) bool {
+	return CanWrite(p) || p.IsAdmin() && p.Publish
+}

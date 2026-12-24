@@ -72,8 +72,11 @@ func validKind(v any) bool {
 // result is false when the same content was already frozen and that bundle
 // is returned instead.
 func (b *Bundles) Freeze(ctx context.Context, p domain.Principal, in NewBundle) (domain.Bundle, bool, error) {
-	if err := requireWrite(p); err != nil {
-		return domain.Bundle{}, false, err
+	if !domain.CanPublish(p) {
+		if p.Kind == domain.PrincipalAnonymous {
+			return domain.Bundle{}, false, domain.ErrUnauthenticated
+		}
+		return domain.Bundle{}, false, fmt.Errorf("%w: this token may not publish", domain.ErrForbidden)
 	}
 	if len(in.Path) == 0 {
 		return domain.Bundle{}, false, fmt.Errorf("%w: name a file or folder to publish, not the whole library", domain.ErrInvalid)

@@ -63,6 +63,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/fs/{path...}", s.user(s.fsMkdir))
 	mux.HandleFunc("DELETE /api/fs/{path...}", s.user(s.fsDelete))
 
+	mux.HandleFunc("GET /api/me", s.user(s.me))
 	mux.HandleFunc("GET /api/tokens", s.user(s.listTokens))
 	mux.HandleFunc("POST /api/tokens", s.user(s.createToken))
 	mux.HandleFunc("DELETE /api/tokens/{id}", s.user(s.revokeToken))

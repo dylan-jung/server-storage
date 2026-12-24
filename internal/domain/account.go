@@ -66,10 +66,12 @@ func (s Share) Expired(now time.Time) bool {
 // APIToken lets a program act as the account without a login. Only its hash
 // is stored; the token itself is shown once, when it is made.
 type APIToken struct {
-	ID         string
-	Name       string
-	TokenHash  string
-	ReadOnly   bool
+	ID        string
+	Name      string
+	TokenHash string
+	ReadOnly  bool
+	// Publish: a read-only token that may also freeze bundles.
+	Publish    bool
 	CreatedAt  time.Time
 	ExpiresAt  *time.Time
 	LastUsedAt *time.Time

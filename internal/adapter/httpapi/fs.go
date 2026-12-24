@@ -140,10 +140,37 @@ func requireWritable(p domain.Principal) error {
 
 // ---- API tokens ----
 
+func accessName(readOnly, publish bool) string {
+	switch {
+	case !readOnly:
+		return "write"
+	case publish:
+		return "publish"
+	}
+	return "read"
+}
+
+// me tells a caller whether its credential works and what it may do.
+func (s *Server) me(w http.ResponseWriter, r *http.Request, p domain.Principal) {
+	if !p.IsAdmin() {
+		s.fail(w, r, domain.ErrUnauthenticated)
+		return
+	}
+	via, name := "login", ""
+	if p.ViaToken {
+		via, name = "token", p.Label
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"via": via, "name": name, "access": accessName(p.ReadOnly, p.Publish),
+		"canWrite": domain.CanWrite(p), "canPublish": domain.CanPublish(p),
+	})
+}
+
 type tokenDTO struct {
 	ID         string `json:"id"`
 	Name       string `json:"name"`
 	ReadOnly   bool   `json:"readOnly"`
+	Access     string `json:"access"` // read, publish or write
 	CreatedAt  int64  `json:"createdAt"`
 	ExpiresAt  int64  `json:"expiresAt,omitempty"`
 	LastUsedAt int64  `json:"lastUsedAt,omitempty"`
@@ -153,7 +180,7 @@ type tokenDTO struct {
 }
 
 func toToken(t domain.APIToken, now time.Time) tokenDTO {
-	dto := tokenDTO{ID: t.ID, Name: t.Name, ReadOnly: t.ReadOnly, CreatedAt: t.CreatedAt.UnixMilli(), Expired: t.Expired(now)}
+	dto := tokenDTO{ID: t.ID, Name: t.Name, ReadOnly: t.ReadOnly, Access: accessName(t.ReadOnly, t.Publish), CreatedAt: t.CreatedAt.UnixMilli(), Expired: t.Expired(now)}
 	if t.ExpiresAt != nil {
 		dto.ExpiresAt = t.ExpiresAt.UnixMilli()
 	}
@@ -180,13 +207,22 @@ func (s *Server) createToken(w http.ResponseWriter, r *http.Request, p domain.Pr
 	var in struct {
 		Name          string  `json:"name"`
 		ReadOnly      bool    `json:"readOnly"`
+		Access        string  `json:"access"`
 		ExpiresInDays float64 `json:"expiresInDays"`
 	}
 	if !readJSON(w, r, &in) {
 		return
 	}
+	switch in.Access {
+	case "", "write":
+	case "read", "publish":
+		in.ReadOnly = true
+	default:
+		writeError(w, http.StatusBadRequest, "invalid", `access must be "read", "publish" or "write"`)
+		return
+	}
 	rec, secret, err := s.Tokens.Create(r.Context(), p, usecase.NewToken{
-		Name: in.Name, ReadOnly: in.ReadOnly, TTL: time.Duration(in.ExpiresInDays * 24 * float64(time.Hour)),
+		Name: in.Name, ReadOnly: in.ReadOnly, Publish: in.Access == "publish", TTL: time.Duration(in.ExpiresInDays * 24 * float64(time.Hour)),
 	})
 	if err != nil {
 		s.fail(w, r, err)

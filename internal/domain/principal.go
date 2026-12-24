@@ -19,6 +19,10 @@ type Principal struct {
 	// Such a request cannot manage tokens, and ReadOnly bars every change.
 	ViaToken bool
 	ReadOnly bool
+	// Publish lets a read-only caller freeze what it can read into bundles.
+	Publish bool
+	// Label names the token in use, for the caller's own information.
+	Label string
 }
 
 func Anonymous() Principal { return Principal{Kind: PrincipalAnonymous} }

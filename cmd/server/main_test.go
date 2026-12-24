@@ -488,6 +488,30 @@ func TestBundles(t *testing.T) {
 		"files":[{"path":"figures/acc.png","title":"Accuracy","kind":"figure","note":"kept"}],
 		"external":[{"title":"checkpoint","target":"s3://x/y"}], "id":"forged", "schema":"other"}`)
 
+	pub := "Bearer " + admin.json("POST", "/api/tokens", map[string]any{"name": "labbook", "access": "publish"}, 201)["token"].(string)
+	if res, body := bot.do("GET", "/api/me", nil, "Authorization", pub); res.StatusCode != 200 ||
+		!strings.Contains(string(body), `"access":"publish"`) || !strings.Contains(string(body), `"name":"labbook"`) || !strings.Contains(string(body), `"canWrite":false`) {
+		t.Errorf("me = %d %s", res.StatusCode, body)
+	}
+	if res, _ := bot.do("GET", "/api/me", nil, "Authorization", "Bearer sst_wrong"); res.StatusCode != 401 {
+		t.Errorf("me with a bad token = %d", res.StatusCode)
+	}
+	if res, _ := bot.do("PUT", "/api/fs/"+run+"/x.txt", strings.NewReader("x"), "Authorization", pub); res.StatusCode != 403 {
+		t.Errorf("a publish token writing = %d", res.StatusCode)
+	}
+	if res, _ := bot.do("DELETE", "/api/fs/"+run+"/table.csv", nil, "Authorization", pub); res.StatusCode != 403 {
+		t.Errorf("a publish token deleting = %d", res.StatusCode)
+	}
+	code0, viaPub := freeze(pub, map[string]any{"path": run + "/table.csv", "title": "only the table"})
+	if code0 != 201 {
+		t.Fatalf("a publish token freezing = %d %v", code0, viaPub)
+	}
+	if res, _ := bot.do("DELETE", "/api/bundles/"+viaPub["id"].(string), nil, "Authorization", pub); res.StatusCode != 403 {
+		t.Errorf("a publish token deleting a bundle = %d", res.StatusCode)
+	}
+	if res, _ := bot.do("DELETE", "/api/bundles/"+viaPub["id"].(string), nil, "Authorization", rw); res.StatusCode != 204 {
+		t.Errorf("cleanup = %d", res.StatusCode)
+	}
 	if code, _ := freeze(ro, map[string]any{"path": run}); code != 403 {
 		t.Errorf("read-only freeze = %d", code)
 	}
