@@ -1,0 +1,49 @@
+package domain
+
+// A chain is a node followed by its ancestors: chain[0] is the node itself
+// and the last element is the root.
+
+// InTrash reports whether the node or any ancestor has been trashed.
+func InTrash(chain []Node) bool {
+	for _, n := range chain {
+		if n.TrashedAt != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// CanRead is the single read rule for every way into the system.
+// Nothing is public by itself: besides the admin, the only readers are
+// holders of a share link, and only inside what that link shares.
+func CanRead(p Principal, chain []Node) bool {
+	if len(chain) == 0 {
+		return false
+	}
+	if p.IsAdmin() {
+		return true
+	}
+	if p.Kind != PrincipalShareGuest || InTrash(chain) {
+		return false
+	}
+	for _, n := range chain {
+		if n.ID == p.ShareRoot {
+			return true
+		}
+	}
+	return false
+}
+
+// CanWrite covers every change: upload, rename, move, trash, sharing.
+func CanWrite(p Principal) bool { return p.IsAdmin() && !p.ReadOnly }
+
+// Sealed reports whether the node or any ancestor has been sealed, and so
+// may not change. A link to something sealed keeps meaning what it meant.
+func Sealed(chain []Node) bool {
+	for _, n := range chain {
+		if n.SealedAt != nil {
+			return true
+		}
+	}
+	return false
+}

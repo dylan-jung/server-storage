@@ -1,0 +1,104 @@
+package usecase
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/dylan-jung/server-storage/internal/domain"
+	"github.com/dylan-jung/server-storage/internal/usecase/port"
+)
+
+// TokenPrefix makes a leaked token recognisable in logs and secret scanners.
+const TokenPrefix = "sst_"
+
+// Tokens manages API tokens: credentials for programs and agents.
+type Tokens struct {
+	Tokens  port.TokenRepository
+	Secrets port.Secrets
+	Clock   port.Clock
+}
+
+type NewToken struct {
+	Name     string
+	ReadOnly bool
+	TTL      time.Duration // 0 = never expires
+}
+
+// requireOwner: tokens are managed only from a real login, so that a leaked
+// token cannot be used to mint more of them.
+func requireOwner(p domain.Principal) error {
+	if err := requireWrite(p); err != nil {
+		return err
+	}
+	if p.ViaToken {
+		return fmt.Errorf("%w: API tokens are managed from a login, not with a token", domain.ErrForbidden)
+	}
+	return nil
+}
+
+// Create returns the stored record and the token itself, which is never
+// retrievable again.
+func (t *Tokens) Create(ctx context.Context, p domain.Principal, in NewToken) (domain.APIToken, string, error) {
+	if err := requireOwner(p); err != nil {
+		return domain.APIToken{}, "", err
+	}
+	name := strings.TrimSpace(in.Name)
+	if name == "" || len(name) > 100 {
+		return domain.APIToken{}, "", fmt.Errorf("%w: a token needs a name of at most 100 characters", domain.ErrInvalid)
+	}
+	if in.TTL < 0 {
+		return domain.APIToken{}, "", fmt.Errorf("%w: expiry is in the past", domain.ErrInvalid)
+	}
+	secret := TokenPrefix + t.Secrets.NewToken()
+	now := t.Clock.Now()
+	rec := domain.APIToken{
+		ID:        t.Secrets.NewID(),
+		Name:      name,
+		TokenHash: t.Secrets.HashToken(secret),
+		ReadOnly:  in.ReadOnly,
+		CreatedAt: now,
+	}
+	if in.TTL > 0 {
+		at := now.Add(in.TTL)
+		rec.ExpiresAt = &at
+	}
+	if err := t.Tokens.Insert(ctx, rec); err != nil {
+		return domain.APIToken{}, "", err
+	}
+	return rec, secret, nil
+}
+
+func (t *Tokens) List(ctx context.Context, p domain.Principal) ([]domain.APIToken, error) {
+	if err := requireOwner(p); err != nil {
+		return nil, err
+	}
+	return t.Tokens.List(ctx)
+}
+
+func (t *Tokens) Revoke(ctx context.Context, p domain.Principal, id string) error {
+	if err := requireOwner(p); err != nil {
+		return err
+	}
+	return t.Tokens.Delete(ctx, id)
+}
+
+// Authenticate turns a bearer token into a principal; anything wrong with it
+// yields the anonymous one.
+func (t *Tokens) Authenticate(ctx context.Context, secret string) domain.Principal {
+	if !strings.HasPrefix(secret, TokenPrefix) {
+		return domain.Anonymous()
+	}
+	rec, err := t.Tokens.ByHash(ctx, t.Secrets.HashToken(secret))
+	now := t.Clock.Now()
+	if err != nil || rec.Expired(now) {
+		return domain.Anonymous()
+	}
+	// Last use is a convenience for spotting stale tokens: once a minute is
+	// plenty, and a failure to record it must not fail the request.
+	if rec.LastUsedAt == nil || now.Sub(*rec.LastUsedAt) > time.Minute {
+		_ = t.Tokens.Touch(ctx, rec.ID, now)
+	}
+	return domain.Principal{Kind: domain.PrincipalAdmin, UserID: "token:" + rec.ID, ViaToken: true, ReadOnly: rec.ReadOnly}
+}

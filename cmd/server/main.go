@@ -1,0 +1,249 @@
+// Command server runs the storage service. This file is the composition
+// root: the only place that knows which adapter fulfils which port.
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"syscall"
+	"time"
+
+	"github.com/dylan-jung/server-storage/internal/adapter/blob/cloud"
+	"github.com/dylan-jung/server-storage/internal/adapter/blob/local"
+	"github.com/dylan-jung/server-storage/internal/adapter/crypto"
+	"github.com/dylan-jung/server-storage/internal/adapter/httpapi"
+	"github.com/dylan-jung/server-storage/internal/adapter/sqlite"
+	"github.com/dylan-jung/server-storage/internal/domain"
+	"github.com/dylan-jung/server-storage/internal/infra/config"
+	"github.com/dylan-jung/server-storage/internal/usecase"
+	"github.com/dylan-jung/server-storage/internal/usecase/port"
+	"github.com/dylan-jung/server-storage/web"
+)
+
+func main() {
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	if err := run(log); err != nil {
+		log.Error("fatal", "err", err)
+		os.Exit(1)
+	}
+}
+
+type app struct {
+	auth    *usecase.Auth
+	library *usecase.Library
+	shares  *usecase.Shares
+	tokens  *usecase.Tokens
+	bundles *usecase.Bundles
+	close   func()
+}
+
+func compose(ctx context.Context, cfg config.Config) (*app, error) {
+	if err := os.MkdirAll(cfg.DataDir, 0o750); err != nil {
+		return nil, err
+	}
+	db, err := sqlite.Open(ctx, cfg.DatabasePath)
+	if err != nil {
+		return nil, fmt.Errorf("open database: %w", err)
+	}
+
+	var blobs port.BlobStore
+	closeBlobs := func() {}
+	if cfg.StorageURL == "" {
+		blobs, err = local.New(filepath.Join(cfg.DataDir, "blobs"))
+	} else {
+		var c *cloud.Store
+		if c, err = cloud.Open(ctx, cfg.StorageURL); err == nil {
+			blobs, closeBlobs = c, func() { c.Close() }
+		}
+	}
+	if err != nil {
+		db.Close()
+		return nil, fmt.Errorf("open storage: %w", err)
+	}
+
+	var (
+		secrets = crypto.Secrets{}
+		clock   = crypto.SystemClock{}
+		hasher  = crypto.Argon2{}
+	)
+	a := &app{
+		auth: &usecase.Auth{
+			Users: db.Users(), Sessions: db.Sessions(),
+			Hasher: hasher, Secrets: secrets, Clock: clock,
+		},
+		library: &usecase.Library{
+			Nodes: db.Nodes(), Blobs: blobs, Shares: db.Shares(), Secrets: secrets, Clock: clock,
+			Refs:           db.Bundles(),
+			MaxUploadBytes: cfg.MaxUploadBytes,
+			QuotaBytes:     cfg.QuotaBytes,
+		},
+		shares: &usecase.Shares{
+			Shares: db.Shares(), Nodes: db.Nodes(), Sessions: db.Sessions(),
+			Hasher: hasher, Secrets: secrets, Clock: clock,
+		},
+		tokens: &usecase.Tokens{Tokens: db.Tokens(), Secrets: secrets, Clock: clock},
+		close:  func() { closeBlobs(); db.Close() },
+	}
+	a.bundles = &usecase.Bundles{
+		Library: a.library, Bundles: db.Bundles(), Refs: db.Bundles(),
+		Blobs: blobs, Secrets: secrets, Clock: clock,
+	}
+	return a, nil
+}
+
+func run(log *slog.Logger) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	a, err := compose(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer a.close()
+
+	if len(os.Args) > 1 {
+		return command(ctx, log, a, os.Args[1:])
+	}
+
+	if cfg.AdminUsername != "" && cfg.AdminPassword != "" {
+		did, err := a.auth.Provision(ctx, cfg.AdminUsername, cfg.AdminPassword)
+		if err != nil {
+			return fmt.Errorf("admin account: %w", err)
+		}
+		if did != "" {
+			log.Info("admin account "+did, "username", cfg.AdminUsername)
+		}
+	}
+
+	if cfg.TrashRetention > 0 {
+		go housekeeping(ctx, log, a.library, cfg.TrashRetention)
+	}
+
+	api := &httpapi.Server{
+		Auth: a.auth, Library: a.library, Shares: a.shares, Tokens: a.tokens, Bundles: a.bundles,
+		Static: web.Dist(), Log: log, TrustProxy: cfg.TrustProxy,
+	}
+	if api.Static == nil {
+		log.Warn("web app is not built in; serving the API only")
+	}
+	srv := &http.Server{
+		Addr:              cfg.Addr,
+		Handler:           api.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+		// No read/write timeouts: uploads and downloads may run for hours.
+	}
+
+	errc := make(chan error, 1)
+	go func() { errc <- srv.ListenAndServe() }()
+	storage := cfg.StorageURL
+	if storage == "" {
+		storage = "local disk"
+	}
+	log.Info("listening", "addr", cfg.Addr, "data", cfg.DataDir, "storage", storage)
+
+	select {
+	case err := <-errc:
+		return err
+	case <-ctx.Done():
+	}
+	log.Info("shutting down")
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	return srv.Shutdown(shutdownCtx)
+}
+
+// housekeeping permanently deletes what has outstayed the trash retention.
+func housekeeping(ctx context.Context, log *slog.Logger, lib *usecase.Library, keep time.Duration) {
+	tick := time.NewTicker(time.Hour)
+	defer tick.Stop()
+	for {
+		if n, err := lib.PurgeExpired(ctx, keep); err != nil {
+			log.Error("trash cleanup failed", "err", err)
+		} else if n > 0 {
+			log.Info("trash cleanup", "removed", n)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+// command runs a one-off maintenance task instead of the server:
+//
+//	server import <dir>   copy a directory tree into the library root
+func command(ctx context.Context, log *slog.Logger, a *app, args []string) error {
+	switch {
+	case args[0] == "import" && len(args) == 2:
+		return importDir(ctx, log, a.library, args[1])
+	}
+	return fmt.Errorf("usage: server [import <dir>]")
+}
+
+// importDir copies files from disk into the library, keeping the folder
+// structure. Existing names are kept and the newcomer gets a numbered name.
+// Symbolic links are skipped: following one could pull in anything.
+func importDir(ctx context.Context, log *slog.Logger, lib *usecase.Library, dir string) error {
+	admin := domain.Principal{Kind: domain.PrincipalAdmin, UserID: "import"}
+	folders := map[string]domain.NodeID{".": domain.RootID}
+	files := 0
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(dir, p)
+		if rel == "." {
+			return nil
+		}
+		parent := folders[filepath.Dir(rel)]
+		switch {
+		case d.IsDir():
+			n, err := lib.CreateFolder(ctx, admin, parent, d.Name())
+			if errors.Is(err, domain.ErrConflict) {
+				existing, derr := lib.Describe(ctx, admin, parent)
+				if derr != nil {
+					return derr
+				}
+				for _, c := range existing.Children {
+					if c.Node.Name.String() == d.Name() && c.Node.IsFolder() {
+						n, err = c.Node, nil
+					}
+				}
+			}
+			if err != nil {
+				return fmt.Errorf("%s: %w", rel, err)
+			}
+			folders[rel] = n.ID
+		case d.Type().IsRegular():
+			f, err := os.Open(p)
+			if err != nil {
+				return err
+			}
+			defer f.Close()
+			_, err = lib.Upload(ctx, admin, usecase.UploadInput{
+				Parent: parent, Name: d.Name(), Content: f, OnConflict: usecase.ConflictRename,
+			})
+			if err != nil {
+				return fmt.Errorf("%s: %w", rel, err)
+			}
+			files++
+		default:
+			log.Warn("skipped (not a regular file)", "path", rel)
+		}
+		return nil
+	})
+	log.Info("import finished", "files", files)
+	return err
+}

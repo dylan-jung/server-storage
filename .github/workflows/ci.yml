@@ -1,0 +1,29 @@
+name: CI
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build web app
+        run: npm ci --no-fund --no-audit && npm run build
+        working-directory: web
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Check formatting
+        run: test -z "$(gofmt -l cmd internal web/*.go)"
+      - run: go vet ./...
+      # Includes internal/archtest, which enforces the layer dependency rule.
+      - run: go test ./...
+      - name: The skill ships the same client as the SDK
+        run: cmp sdk/python/server_storage.py skills/server-storage/scripts/server_storage.py
+      - run: python3 -m py_compile sdk/python/server_storage.py

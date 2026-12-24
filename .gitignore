@@ -1,3 +1,12 @@
-data
+# runtime data (database and blobs)
+/data
 
 node_modules
+/web/dist/*
+!/web/dist/.gitkeep
+/server
+
+# local secrets
+.env
+
+__pycache__/

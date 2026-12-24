@@ -1,0 +1,616 @@
+package main
+
+import (
+	"archive/zip"
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/dylan-jung/server-storage/internal/adapter/httpapi"
+	"github.com/dylan-jung/server-storage/internal/infra/config"
+)
+
+// These tests drive the real wiring (SQLite + local disk) over HTTP.
+
+type client struct {
+	t    *testing.T
+	base string
+	http *http.Client
+}
+
+func newClient(t *testing.T, base string) *client {
+	jar, _ := cookiejar.New(nil)
+	return &client{t: t, base: base, http: &http.Client{Jar: jar}}
+}
+
+func (c *client) do(method, path string, body io.Reader, headers ...string) (*http.Response, []byte) {
+	c.t.Helper()
+	req, err := http.NewRequest(method, c.base+path, body)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	for i := 0; i+1 < len(headers); i += 2 {
+		req.Header.Set(headers[i], headers[i+1])
+	}
+	res, err := c.http.Do(req)
+	if err != nil {
+		c.t.Fatalf("%s %s: %v", method, path, err)
+	}
+	defer res.Body.Close()
+	b, _ := io.ReadAll(res.Body)
+	return res, b
+}
+
+// json sends a JSON body, checks the status and decodes the reply.
+func (c *client) json(method, path string, in any, wantStatus int) map[string]any {
+	c.t.Helper()
+	var body io.Reader
+	if in != nil {
+		b, _ := json.Marshal(in)
+		body = bytes.NewReader(b)
+	}
+	res, b := c.do(method, path, body, "Content-Type", "application/json")
+	if res.StatusCode != wantStatus {
+		c.t.Fatalf("%s %s = %d, want %d: %s", method, path, res.StatusCode, wantStatus, b)
+	}
+	out := map[string]any{}
+	_ = json.Unmarshal(b, &out)
+	return out
+}
+
+func (c *client) upload(folder, name, content string) string {
+	c.t.Helper()
+	res, b := c.do("POST", "/api/nodes/"+folder+"/files?name="+url.QueryEscape(name), strings.NewReader(content))
+	if res.StatusCode != http.StatusCreated {
+		c.t.Fatalf("upload %s = %d: %s", name, res.StatusCode, b)
+	}
+	var n struct{ ID string }
+	_ = json.Unmarshal(b, &n)
+	return n.ID
+}
+
+func start(t *testing.T) (admin, visitor *client, dataDir string) {
+	dataDir = t.TempDir()
+	a, err := compose(context.Background(), config.Config{
+		DataDir: dataDir, DatabasePath: filepath.Join(dataDir, "storage.db"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	api := &httpapi.Server{Auth: a.auth, Library: a.library, Shares: a.shares, Tokens: a.tokens, Bundles: a.bundles, Log: slog.New(slog.DiscardHandler)}
+	srv := httptest.NewServer(api.Handler())
+	t.Cleanup(func() { srv.Close(); a.close() })
+
+	admin, visitor = newClient(t, srv.URL), newClient(t, srv.URL)
+	if s := visitor.json("GET", "/api/session", nil, 200); s["setupRequired"] != true {
+		t.Fatalf("fresh server: %v", s)
+	}
+	admin.json("POST", "/api/setup", map[string]string{"username": "admin", "password": "correct horse"}, 200)
+	if s := admin.json("GET", "/api/session", nil, 200); s["admin"] != true || s["setupRequired"] != false {
+		t.Fatalf("after setup: %v", s)
+	}
+	return admin, visitor, dataDir
+}
+
+func TestFilesEndToEnd(t *testing.T) {
+	admin, visitor, dataDir := start(t)
+
+	folder := admin.json("POST", "/api/nodes/root/folders", map[string]string{"name": "자료"}, 201)["id"].(string)
+	file := admin.upload(folder, "메모.txt", "0123456789")
+	page := admin.upload(folder, "page.html", "<script>alert(1)</script>")
+
+	// The bytes are on disk under an opaque key, not under the file's name.
+	found := false
+	_ = filepath.WalkDir(filepath.Join(dataDir, "blobs"), func(p string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			found = true
+			if strings.Contains(p, "메모") {
+				t.Errorf("file name leaked into storage path: %s", p)
+			}
+		}
+		return nil
+	})
+	if !found {
+		t.Error("no blob was written to the data directory")
+	}
+
+	// Nothing is reachable without a login or a share link.
+	for _, path := range []string{"/api/nodes/" + file + "/content", "/api/nodes/root", "/api/archive?ids=" + folder, "/api/search?q=txt"} {
+		res, body := visitor.do("GET", path, nil)
+		if res.StatusCode == 200 && !strings.Contains(string(body), `"results":[]`) {
+			t.Errorf("visitor GET %s = %d %s", path, res.StatusCode, body)
+		}
+	}
+	if res, _ := visitor.do("POST", "/api/nodes/root/files?name=x", strings.NewReader("x")); res.StatusCode != 401 {
+		t.Errorf("visitor upload = %d", res.StatusCode)
+	}
+	if res, _ := visitor.do("DELETE", "/api/nodes/"+file, nil); res.StatusCode != 401 {
+		t.Errorf("visitor delete = %d", res.StatusCode)
+	}
+
+	res, body := admin.do("GET", "/api/nodes/"+file+"/content", nil)
+	if res.StatusCode != 200 || string(body) != "0123456789" {
+		t.Fatalf("admin read = %d %q", res.StatusCode, body)
+	}
+	if got := res.Header.Get("X-Content-Type-Options"); got != "nosniff" {
+		t.Errorf("nosniff header: %q", got)
+	}
+	if got := res.Header.Get("Content-Disposition"); !strings.Contains(got, "%EB%A9%94%EB%AA%A8.txt") {
+		t.Errorf("file name in Content-Disposition: %q", got)
+	}
+
+	// The folder shared under a readable address; files inside by path.
+	admin.json("POST", "/api/shares", map[string]any{"nodeId": folder, "slug": "docs"}, 201)
+	admin.json("POST", "/api/shares", map[string]any{"nodeId": folder, "slug": "docs"}, 409)
+	if n := admin.json("GET", "/api/nodes/root", nil, 200)["children"].([]any)[0].(map[string]any); n["shares"].(float64) != 1 {
+		t.Errorf("the listing must show the folder is shared: %v", n)
+	}
+
+	raw := "/s/docs/raw/" + url.PathEscape("메모.txt")
+	res, body = visitor.do("GET", raw, nil, "Range", "bytes=2-5")
+	if res.StatusCode != 206 || string(body) != "2345" || res.Header.Get("Content-Range") != "bytes 2-5/10" {
+		t.Errorf("range = %d %q %q", res.StatusCode, body, res.Header.Get("Content-Range"))
+	}
+	res, _ = visitor.do("GET", raw, nil, "If-None-Match", res.Header.Get("ETag"))
+	if res.StatusCode != 304 {
+		t.Errorf("conditional request = %d", res.StatusCode)
+	}
+	for _, bad := range []string{"/s/docs/raw/nope.txt", "/s/docs/raw/../x", "/s/docs/raw/%2e%2e/x", "/s/nope/raw/x"} {
+		if res, _ := visitor.do("GET", bad, nil); res.StatusCode != 404 && res.StatusCode != 400 {
+			t.Errorf("GET %s = %d", bad, res.StatusCode)
+		}
+	}
+
+	res, _ = visitor.do("GET", "/s/docs/raw/page.html", nil)
+	if csp := res.Header.Get("Content-Security-Policy"); !strings.HasPrefix(csp, "sandbox") || strings.Contains(csp, "allow-same-origin") {
+		t.Errorf("uploaded HTML must be sandboxed away from our origin: %q", csp)
+	}
+	_ = page
+
+	// Folder download.
+	sub := admin.json("POST", "/api/nodes/"+folder+"/folders", map[string]string{"name": "하위"}, 201)["id"].(string)
+	admin.upload(sub, "깊은 파일.bin", strings.Repeat("z", 70_000))
+	res, body = visitor.do("GET", "/api/s/docs/archive?ids="+folder, nil)
+	if res.StatusCode != 200 {
+		t.Fatalf("archive = %d: %s", res.StatusCode, body)
+	}
+	zr, err := zip.NewReader(bytes.NewReader(body), int64(len(body)))
+	if err != nil {
+		t.Fatalf("not a valid zip: %v", err)
+	}
+	contents := map[string]string{}
+	for _, f := range zr.File {
+		rc, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := io.ReadAll(rc) // also verifies each CRC
+		rc.Close()
+		if err != nil {
+			t.Fatalf("%s: %v", f.Name, err)
+		}
+		contents[f.Name] = string(b)
+		if f.NonUTF8 {
+			t.Errorf("%s is not flagged as UTF-8", f.Name)
+		}
+	}
+	if contents["자료/메모.txt"] != "0123456789" || len(contents["자료/하위/깊은 파일.bin"]) != 70_000 {
+		t.Errorf("zip contents: %v", keys(contents))
+	}
+	if _, ok := contents["자료/하위/"]; !ok {
+		t.Errorf("folders must be in the zip: %v", keys(contents))
+	}
+
+	// Rename, then trash and restore.
+	admin.json("PATCH", "/api/nodes/"+file, map[string]string{"name": "renamed.txt"}, 200)
+	if res, _ := admin.do("DELETE", "/api/nodes/"+file, nil); res.StatusCode != 204 {
+		t.Fatalf("trash = %d", res.StatusCode)
+	}
+	if res, _ := visitor.do("GET", "/s/docs/raw/renamed.txt", nil); res.StatusCode != 404 {
+		t.Errorf("trashed file still readable through the share = %d", res.StatusCode)
+	}
+	if items := admin.json("GET", "/api/trash", nil, 200)["items"].([]any); len(items) != 1 {
+		t.Errorf("trash listing: %v", items)
+	}
+	admin.json("POST", "/api/trash/"+file+"/restore", nil, 200)
+	if res, body := visitor.do("GET", "/s/docs/raw/renamed.txt", nil); res.StatusCode != 200 || string(body) != "0123456789" {
+		t.Errorf("after restore = %d %q", res.StatusCode, body)
+	}
+
+	// Logging out ends write access.
+	admin.json("POST", "/api/logout", nil, 200)
+	if res, _ := admin.do("POST", "/api/nodes/root/files?name=y", strings.NewReader("y")); res.StatusCode != 401 {
+		t.Errorf("upload after logout = %d", res.StatusCode)
+	}
+}
+
+func keys(m map[string]string) []string {
+	out := []string{}
+	for k := range m {
+		out = append(out, k)
+	}
+	return out
+}
+
+func TestSharesEndToEnd(t *testing.T) {
+	admin, visitor, _ := start(t)
+	folder := admin.json("POST", "/api/nodes/root/folders", map[string]string{"name": "shared"}, 201)["id"].(string)
+	file := admin.upload(folder, "in.txt", "inside")
+	outside := admin.upload("root", "out.txt", "outside")
+
+	share := admin.json("POST", "/api/shares", map[string]any{"nodeId": folder, "password": "sesame"}, 201)
+	base := "/api/s/" + share["token"].(string)
+
+	info := visitor.json("GET", base, nil, 200)
+	if info["unlocked"] != false || info["node"] != nil {
+		t.Errorf("a locked share must reveal nothing: %v", info)
+	}
+	if res, _ := visitor.do("GET", base+"/nodes/"+file+"/content", nil); res.StatusCode != 401 {
+		t.Errorf("locked share content = %d", res.StatusCode)
+	}
+	visitor.json("POST", base+"/unlock", map[string]string{"password": "wrong"}, 401)
+	visitor.json("POST", base+"/unlock", map[string]string{"password": "sesame"}, 200)
+
+	info = visitor.json("GET", base, nil, 200)
+	if info["unlocked"] != true || info["node"].(map[string]any)["name"] != "shared" {
+		t.Errorf("unlocked share: %v", info)
+	}
+	if res, body := visitor.do("GET", base+"/nodes/"+file+"/content", nil); res.StatusCode != 200 || string(body) != "inside" {
+		t.Errorf("share content = %d %q", res.StatusCode, body)
+	}
+	if res, _ := visitor.do("GET", base+"/nodes/"+outside+"/content", nil); res.StatusCode != 404 {
+		t.Errorf("reaching outside the share = %d", res.StatusCode)
+	}
+	if res, _ := visitor.do("GET", base+"/archive?ids="+folder, nil); res.StatusCode != 200 {
+		t.Errorf("share archive = %d", res.StatusCode)
+	}
+	// The grant opens the share, not the regular API.
+	if res, _ := visitor.do("GET", "/api/nodes/"+file+"/content", nil); res.StatusCode != 404 {
+		t.Errorf("share grant used on the main API = %d", res.StatusCode)
+	}
+
+	shares := admin.json("GET", "/api/shares", nil, 200)["shares"].([]any)
+	if len(shares) != 1 || shares[0].(map[string]any)["downloads"].(float64) != 2 {
+		t.Errorf("download count: %v", shares)
+	}
+
+	if res, _ := admin.do("DELETE", "/api/shares/"+share["token"].(string), nil); res.StatusCode != 204 {
+		t.Fatalf("revoke = %d", res.StatusCode)
+	}
+	if res, _ := visitor.do("GET", base, nil); res.StatusCode != 404 {
+		t.Errorf("revoked share = %d", res.StatusCode)
+	}
+}
+
+func TestCrossSiteWritesAreRefused(t *testing.T) {
+	admin, _, _ := start(t)
+	// A logged-in browser being steered by another site.
+	res, _ := admin.do("POST", "/api/nodes/root/files?name=x", strings.NewReader("x"),
+		"Origin", "https://evil.example", "Sec-Fetch-Site", "cross-site")
+	if res.StatusCode != http.StatusForbidden {
+		t.Errorf("cross-site upload = %d, want 403", res.StatusCode)
+	}
+	if kids := admin.json("GET", "/api/nodes/root", nil, 200)["children"].([]any); len(kids) != 0 {
+		t.Errorf("the cross-site upload went through: %v", kids)
+	}
+}
+
+func TestImport(t *testing.T) {
+	admin, _, dataDir := start(t)
+	src := t.TempDir()
+	_ = os.MkdirAll(filepath.Join(src, "sub"), 0o755)
+	_ = os.WriteFile(filepath.Join(src, "a.md"), []byte("# hi"), 0o644)
+	_ = os.WriteFile(filepath.Join(src, "sub", "b.txt"), []byte("b"), 0o644)
+	_ = os.Symlink("/etc/hostname", filepath.Join(src, "link"))
+
+	a, err := compose(context.Background(), config.Config{
+		DataDir: dataDir, DatabasePath: filepath.Join(dataDir, "storage.db"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := slog.New(slog.DiscardHandler)
+	if err := importDir(context.Background(), log, a.library, src); err != nil {
+		t.Fatal(err)
+	}
+	// Running it again must not fail on the folders that now exist.
+	if err := importDir(context.Background(), log, a.library, src); err != nil {
+		t.Fatalf("second import: %v", err)
+	}
+	a.close()
+
+	names := map[string]bool{}
+	for _, c := range admin.json("GET", "/api/nodes/root", nil, 200)["children"].([]any) {
+		names[c.(map[string]any)["name"].(string)] = true
+	}
+	if !names["a.md"] || !names["a (1).md"] || !names["sub"] || names["link"] || len(names) != 3 {
+		t.Errorf("imported names: %v", names)
+	}
+}
+
+// A program's way in: an API token and paths instead of a login and ids.
+func TestTokensAndPaths(t *testing.T) {
+	admin, bot, _ := start(t)
+
+	made := admin.json("POST", "/api/tokens", map[string]any{"name": "ci"}, 201)
+	rw := "Bearer " + made["token"].(string)
+	ro := "Bearer " + admin.json("POST", "/api/tokens", map[string]any{"name": "viewer", "readOnly": true}, 201)["token"].(string)
+	if !strings.HasPrefix(made["token"].(string), "sst_") {
+		t.Errorf("token format: %v", made["token"])
+	}
+	if list := admin.json("GET", "/api/tokens", nil, 200)["tokens"].([]any); len(list) != 2 || list[0].(map[string]any)["token"] != nil {
+		t.Errorf("the list must not reveal tokens: %v", list)
+	}
+
+	// Upload by path creates the folders on the way.
+	file := "/api/fs/" + url.PathEscape("보고서") + "/2026/q4.txt"
+	if res, body := bot.do("PUT", file, strings.NewReader("v1"), "Authorization", rw); res.StatusCode != 201 {
+		t.Fatalf("put = %d %s", res.StatusCode, body)
+	}
+	if res, _ := bot.do("PUT", file, strings.NewReader("version two"), "Authorization", rw); res.StatusCode != 201 {
+		t.Errorf("a second put replaces: %d", res.StatusCode)
+	}
+	if res, body := bot.do("GET", file, nil, "Authorization", ro); res.StatusCode != 200 || string(body) != "version two" {
+		t.Errorf("get = %d %q", res.StatusCode, body)
+	}
+	if res, body := bot.do("GET", file+"?stat", nil, "Authorization", ro); res.StatusCode != 200 || !strings.Contains(string(body), `"size":11`) {
+		t.Errorf("stat = %d %s", res.StatusCode, body)
+	}
+	if res, _ := bot.do("PUT", file+"?conflict=error", strings.NewReader("x"), "Authorization", rw); res.StatusCode != 409 {
+		t.Errorf("conflict=error on an existing file: %d", res.StatusCode)
+	}
+	if res, _ := bot.do("PUT", file+"/under-a-file.txt", strings.NewReader("x"), "Authorization", rw); res.StatusCode != 409 {
+		t.Errorf("a file used as a folder: %d", res.StatusCode)
+	}
+
+	// A folder lists as JSON and downloads as a zip.
+	dir := "/api/fs/" + url.PathEscape("보고서")
+	res, body := bot.do("GET", dir, nil, "Authorization", ro)
+	if res.StatusCode != 200 || !strings.Contains(string(body), `"name":"2026"`) {
+		t.Errorf("folder listing = %d %s", res.StatusCode, body)
+	}
+	res, body = bot.do("GET", dir+"?zip", nil, "Authorization", ro)
+	zr, err := zip.NewReader(bytes.NewReader(body), int64(len(body)))
+	if res.StatusCode != 200 || err != nil || len(zr.File) != 3 {
+		t.Errorf("zip = %d, %v", res.StatusCode, err)
+	}
+	if res, _ := bot.do("POST", "/api/fs/a/b/c", nil, "Authorization", rw); res.StatusCode != 200 {
+		t.Errorf("mkdir = %d", res.StatusCode)
+	}
+	if res, _ := bot.do("GET", "/api/fs/a/b/c", nil, "Authorization", ro); res.StatusCode != 200 {
+		t.Errorf("made folder = %d", res.StatusCode)
+	}
+
+	// Limits of each kind of caller.
+	for _, try := range []struct {
+		method, path, auth string
+		want               int
+	}{
+		{"PUT", "/api/fs/x.txt", ro, 403},
+		{"DELETE", file, ro, 403},
+		{"DELETE", "/api/fs/does-not-exist", ro, 403},
+		{"POST", "/api/fs/new", ro, 403},
+		{"GET", "/api/tokens", rw, 403},
+		{"POST", "/api/tokens", rw, 403},
+		{"GET", file, "Bearer sst_wrong", 404},
+		{"GET", file, "", 404},
+		{"PUT", "/api/fs/x.txt", "", 401},
+		{"GET", "/api/fs/../etc/passwd", rw, 404},
+	} {
+		var headers []string
+		if try.auth != "" {
+			headers = []string{"Authorization", try.auth}
+		}
+		var in io.Reader
+		if try.method == "PUT" || try.method == "POST" {
+			in = strings.NewReader(`{"name":"x"}`)
+			headers = append(headers, "Content-Type", "application/json")
+		}
+		if res, body := bot.do(try.method, try.path, in, headers...); res.StatusCode != try.want {
+			t.Errorf("%s %s as %.12s = %d, want %d: %s", try.method, try.path, try.auth, res.StatusCode, try.want, body)
+		}
+	}
+
+	if res, _ := bot.do("DELETE", file, nil, "Authorization", rw); res.StatusCode != 204 {
+		t.Errorf("delete = %d", res.StatusCode)
+	}
+	if res, _ := bot.do("GET", file, nil, "Authorization", rw); res.StatusCode != 404 {
+		t.Errorf("after delete = %d", res.StatusCode)
+	}
+
+	// Sealing a run: fixed for good, readable from another site through its link.
+	bot.do("PUT", "/api/fs/runs/r1/metrics.json", strings.NewReader(`{"acc":0.9}`), "Authorization", rw)
+	if res, body := bot.do("POST", "/api/fs/runs/r1?seal", nil, "Authorization", rw); res.StatusCode != 200 || !strings.Contains(string(body), `"sealedAt"`) {
+		t.Fatalf("seal = %d %s", res.StatusCode, body)
+	}
+	if res, body := bot.do("PUT", "/api/fs/runs/r1/metrics.json", strings.NewReader("{}"), "Authorization", rw); res.StatusCode != 409 || !strings.Contains(string(body), `"sealed"`) {
+		t.Errorf("writing into a sealed run = %d %s", res.StatusCode, body)
+	}
+	if res, _ := bot.do("DELETE", "/api/fs/runs/r1", nil, "Authorization", rw); res.StatusCode != 409 {
+		t.Errorf("a token deleting a sealed run = %d", res.StatusCode)
+	}
+	if res, _ := bot.do("POST", "/api/fs/runs/r1?seal", nil, "Authorization", ro); res.StatusCode != 403 {
+		t.Errorf("read-only seal = %d", res.StatusCode)
+	}
+	runID := admin.json("GET", "/api/fs/runs/r1?stat", nil, 200)["node"].(map[string]any)["id"].(string)
+	link := admin.json("POST", "/api/shares", map[string]any{"nodeId": runID}, 201)["token"].(string)
+	res, body = bot.do("GET", "/s/"+link+"/raw/metrics.json", nil, "Origin", "https://labbook.example")
+	if res.StatusCode != 200 || string(body) != `{"acc":0.9}` || res.Header.Get("Access-Control-Allow-Origin") != "*" {
+		t.Errorf("cross-origin read = %d %q, ACAO %q", res.StatusCode, body, res.Header.Get("Access-Control-Allow-Origin"))
+	}
+	if ct := res.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
+		t.Errorf("content type of a json file: %q", ct)
+	}
+	if res, _ := bot.do("GET", "/api/fs/runs/r1/metrics.json", nil, "Origin", "https://labbook.example", "Authorization", ro); res.Header.Get("Access-Control-Allow-Origin") != "" {
+		t.Error("the private API must not be readable from other sites")
+	}
+
+	// A revoked token stops working at once.
+	admin.json("DELETE", "/api/tokens/"+made["id"].(string), nil, 204)
+	if res, _ := bot.do("GET", dir, nil, "Authorization", rw); res.StatusCode != 404 {
+		t.Errorf("revoked token = %d", res.StatusCode)
+	}
+}
+
+func TestBundles(t *testing.T) {
+	admin, bot, _ := start(t)
+	rw := "Bearer " + admin.json("POST", "/api/tokens", map[string]any{"name": "agent"}, 201)["token"].(string)
+	ro := "Bearer " + admin.json("POST", "/api/tokens", map[string]any{"name": "viewer", "readOnly": true}, 201)["token"].(string)
+	put := func(path, content string) {
+		t.Helper()
+		if res, body := bot.do("PUT", "/api/fs/"+path, strings.NewReader(content), "Authorization", rw); res.StatusCode != 201 {
+			t.Fatalf("put %s = %d %s", path, res.StatusCode, body)
+		}
+	}
+	freeze := func(auth string, in map[string]any) (int, map[string]any) {
+		t.Helper()
+		raw, _ := json.Marshal(in)
+		res, body := bot.do("POST", "/api/bundles", bytes.NewReader(raw), "Authorization", auth, "Content-Type", "application/json")
+		var out map[string]any
+		_ = json.Unmarshal(body, &out)
+		return res.StatusCode, out
+	}
+	run := "vision/aug-sweep/r1"
+	put(run+"/figures/acc.png", "PNG-1")
+	put(run+"/table.csv", "a,b\n1,2\n")
+	put(run+"/page.html", "<script>alert(1)</script>")
+	put(run+"/manifest.json", `{"description":"three strengths","metrics":{"acc":0.63},"mine":{"keep":true},
+		"files":[{"path":"figures/acc.png","title":"Accuracy","kind":"figure","note":"kept"}],
+		"external":[{"title":"checkpoint","target":"s3://x/y"}], "id":"forged", "schema":"other"}`)
+
+	if code, _ := freeze(ro, map[string]any{"path": run}); code != 403 {
+		t.Errorf("read-only freeze = %d", code)
+	}
+	if code, _ := freeze(rw, map[string]any{"path": "vision/nope"}); code != 404 {
+		t.Errorf("freezing nothing = %d", code)
+	}
+	if code, _ := freeze(rw, map[string]any{"path": ""}); code != 400 {
+		t.Errorf("freezing the root = %d", code)
+	}
+	code, made := freeze(rw, map[string]any{"path": run, "title": "Aug sweep"})
+	if code != 201 || made["files"].(float64) != 3 || made["bytes"].(float64) != 38 {
+		t.Fatalf("freeze = %d %v", code, made)
+	}
+	id := made["id"].(string)
+	if len(id) < 40 || !strings.HasSuffix(made["url"].(string), "/a/"+id) || !strings.HasSuffix(made["manifestUrl"].(string), "/a/"+id+"/manifest.json") {
+		t.Errorf("addresses: %v", made)
+	}
+	if code, again := freeze(rw, map[string]any{"path": run, "title": "Aug sweep"}); code != 200 || again["id"] != id {
+		t.Errorf("the same content must give the same bundle: %d %v", code, again["id"])
+	}
+
+	// Anyone with the address reads it, from any site, with no login.
+	res, body := bot.do("GET", "/a/"+id+"/manifest.json", nil, "Origin", "https://labbook.example")
+	var m map[string]any
+	if err := json.Unmarshal(body, &m); err != nil || res.StatusCode != 200 {
+		t.Fatalf("manifest = %d %s", res.StatusCode, body)
+	}
+	if res.Header.Get("Access-Control-Allow-Origin") != "*" || !strings.Contains(res.Header.Get("Cache-Control"), "immutable") {
+		t.Errorf("manifest headers: %v", res.Header)
+	}
+	if m["schema"] != "labbook-artifact/1" || m["id"] != id || m["title"] != "Aug sweep" || m["description"] != "three strengths" ||
+		m["project"] != "vision" || m["experiment"] != "aug-sweep" || m["run"] != "r1" {
+		t.Errorf("manifest fields: %v", m)
+	}
+	if m["mine"].(map[string]any)["keep"] != true || len(m["external"].([]any)) != 1 || m["metrics"].(map[string]any)["acc"] != 0.63 {
+		t.Errorf("fields the store does not know must be kept: %v", m)
+	}
+	files := m["files"].([]any)
+	first := files[0].(map[string]any)
+	if len(files) != 3 || first["path"] != "figures/acc.png" || first["title"] != "Accuracy" || first["note"] != "kept" ||
+		first["mediaType"] != "image/png" || first["size"].(float64) != 5 || len(first["sha256"].(string)) != 64 {
+		t.Errorf("file entries: %v", files)
+	}
+	if table := files[2].(map[string]any); table["path"] != "table.csv" || table["kind"] != "table" {
+		t.Errorf("a guessed kind: %v", table)
+	}
+
+	res, body = bot.do("GET", "/a/"+id+"/raw/figures/acc.png", nil, "Origin", "https://labbook.example")
+	if res.StatusCode != 200 || string(body) != "PNG-1" || res.Header.Get("Content-Type") != "image/png" ||
+		res.Header.Get("ETag") != `"`+first["sha256"].(string)+`"` || res.Header.Get("Access-Control-Allow-Origin") != "*" ||
+		!strings.HasPrefix(res.Header.Get("Content-Disposition"), "inline") {
+		t.Errorf("raw = %d %q %v", res.StatusCode, body, res.Header)
+	}
+	if res, body := bot.do("GET", "/a/"+id+"/raw/table.csv", nil, "Range", "bytes=2-4"); res.StatusCode != 206 || string(body) != "b\n1" {
+		t.Errorf("range = %d %q", res.StatusCode, body)
+	}
+	if res, _ := bot.do("GET", "/a/"+id+"/raw/page.html", nil); res.Header.Get("Content-Security-Policy") != "sandbox" {
+		t.Errorf("html must be sandboxed: %q", res.Header.Get("Content-Security-Policy"))
+	}
+	if res, _ := bot.do("OPTIONS", "/a/"+id+"/raw/table.csv", nil, "Origin", "https://labbook.example", "Access-Control-Request-Method", "GET", "Access-Control-Request-Headers", "range"); res.StatusCode != 204 || !strings.Contains(res.Header.Get("Access-Control-Allow-Headers"), "Range") {
+		t.Errorf("preflight = %d %v", res.StatusCode, res.Header)
+	}
+	if res, _ := bot.do("HEAD", "/a/"+id+"/raw/table.csv", nil); res.StatusCode != 200 || res.Header.Get("Content-Length") != "8" {
+		t.Errorf("head = %d %v", res.StatusCode, res.Header)
+	}
+	for _, missing := range []string{"/a/" + id + "/raw/nope.txt", "/a/" + id + "/raw/manifest.json", "/a/unknown/manifest.json"} {
+		if res, _ := bot.do("GET", missing, nil); res.StatusCode != 404 {
+			t.Errorf("%s = %d", missing, res.StatusCode)
+		}
+	}
+
+	// The working copy changes and goes away; the bundle does not.
+	put(run+"/figures/acc.png", "PNG-2 changed")
+	if res, body := bot.do("GET", "/a/"+id+"/raw/figures/acc.png", nil); string(body) != "PNG-1" {
+		t.Errorf("after overwriting the source = %d %q", res.StatusCode, body)
+	}
+	code, second := freeze(rw, map[string]any{"path": run, "title": "Aug sweep"})
+	if code != 201 || second["id"] == id {
+		t.Errorf("changed content is a new bundle: %d %v", code, second["id"])
+	}
+	bot.do("DELETE", "/api/fs/vision", nil, "Authorization", rw)
+	admin.json("DELETE", "/api/trash", nil, 204)
+	if res, body := bot.do("GET", "/a/"+id+"/raw/table.csv", nil); res.StatusCode != 200 || string(body) != "a,b\n1,2\n" {
+		t.Errorf("after purging the source = %d %q", res.StatusCode, body)
+	}
+	// Space held only by bundles still counts: 38 bytes, plus the changed figure (13) once.
+	if used := admin.json("GET", "/api/usage", nil, 200)["bytes"].(float64); used != 38+13 {
+		t.Errorf("usage with only bundles left = %v", used)
+	}
+	if list := admin.json("GET", "/api/bundles", nil, 200)["bundles"].([]any); len(list) != 2 {
+		t.Errorf("list: %v", list)
+	}
+
+	// A manifest that describes a file that is not there is refused.
+	put("x/y/z/a.txt", "a")
+	put("x/y/z/manifest.json", `{"files":[{"path":"b.txt"}]}`)
+	if code, out := freeze(rw, map[string]any{"path": "x/y/z"}); code != 400 || !strings.Contains(out["error"].(string), "b.txt") {
+		t.Errorf("a manifest naming a missing file = %d %v", code, out)
+	}
+	// One file alone makes a bundle too.
+	code, single := freeze(rw, map[string]any{"path": "x/y/z/a.txt"})
+	if res, body := bot.do("GET", "/a/"+single["id"].(string)+"/raw/a.txt", nil); code != 201 || res.StatusCode != 200 || string(body) != "a" {
+		t.Errorf("single file bundle = %d, %d %q", code, res.StatusCode, body)
+	}
+
+	// Deleting: the address says gone, not "never existed".
+	if res, _ := bot.do("DELETE", "/api/bundles/"+id, nil, "Authorization", ro); res.StatusCode != 403 {
+		t.Errorf("read-only delete = %d", res.StatusCode)
+	}
+	if res, _ := bot.do("DELETE", "/api/bundles/"+id, nil, "Authorization", rw); res.StatusCode != 204 {
+		t.Errorf("delete = %d", res.StatusCode)
+	}
+	for _, gone := range []string{"/a/" + id, "/a/" + id + "/manifest.json", "/a/" + id + "/raw/table.csv"} {
+		res, body := bot.do("GET", gone, nil)
+		if res.StatusCode != 410 || !strings.Contains(string(body), `"error":"gone"`) || res.Header.Get("Access-Control-Allow-Origin") != "*" {
+			t.Errorf("%s after deletion = %d %s", gone, res.StatusCode, body)
+		}
+	}
+	// The second bundle shared table.csv with the first and must still have it.
+	if res, body := bot.do("GET", "/a/"+second["id"].(string)+"/raw/table.csv", nil); res.StatusCode != 200 || string(body) != "a,b\n1,2\n" {
+		t.Errorf("a blob shared with a deleted bundle = %d %q", res.StatusCode, body)
+	}
+	if used := admin.json("GET", "/api/usage", nil, 200)["bytes"].(float64); used != 13+8+25+1+28 {
+		t.Errorf("usage after deleting the first bundle = %v", used)
+	}
+}

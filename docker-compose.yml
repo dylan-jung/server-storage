@@ -1,13 +1,28 @@
 services:
-  simple-file-storage:
-    image: node:22
-    volumes:
-      - ./:/app
-      - ./public:/app/public
-    working_dir: /app
-    command: npm run start
+  server-storage:
+    build: .
     restart: always
-    
+    volumes:
+      - storage-data:/data
+    environment:
+      # Behind nginx-proxy: believe its X-Forwarded-* headers.
+      TRUST_PROXY: "true"
+      # Set both in .env to create the admin on first start. Left empty, the
+      # first visitor gets the setup page — do not expose the server like that.
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      # Optional: keep file contents in object storage instead of ./data/blobs.
+      # Empty STORAGE_URL keeps files on the volume. For S3, R2 and the like set
+      # these three in .env (see README).
+      QUOTA_MB: ${QUOTA_MB:-0}
+      STORAGE_URL: ${STORAGE_URL:-}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+
+volumes:
+  # Database and (with local storage) all file contents. Back this up.
+  storage-data:
+
 networks:
   default:
     external: true

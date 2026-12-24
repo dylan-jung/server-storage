@@ -1,0 +1,80 @@
+package domain
+
+import (
+	"fmt"
+	"time"
+)
+
+type User struct {
+	ID           string
+	Username     string
+	PasswordHash string
+	CreatedAt    time.Time
+}
+
+type SessionKind string
+
+const (
+	SessionAdmin SessionKind = "admin"
+	// SessionShare is proof that a password-protected share was unlocked.
+	SessionShare SessionKind = "share"
+)
+
+// Session is stored by the hash of its token, so a leaked database does not
+// leak usable logins.
+type Session struct {
+	TokenHash string
+	Kind      SessionKind
+	Subject   string // user id, or share token
+	ExpiresAt time.Time
+}
+
+func (s Session) Expired(now time.Time) bool { return !now.Before(s.ExpiresAt) }
+
+// Share is a link that grants read access to one node and everything
+// under it.
+type Share struct {
+	Token        string
+	NodeID       NodeID
+	PasswordHash string
+	ExpiresAt    *time.Time
+	CreatedAt    time.Time
+	Downloads    int64
+}
+
+// ParseSlug validates a hand-picked share address such as "docs". A slug is
+// guessable on purpose: use one only for things meant to be found.
+func ParseSlug(raw string) (string, error) {
+	if len(raw) < 3 || len(raw) > 64 {
+		return "", fmt.Errorf("%w: a custom address needs 3 to 64 characters", ErrInvalid)
+	}
+	for i, r := range raw {
+		ok := r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' && i > 0
+		if !ok {
+			return "", fmt.Errorf("%w: a custom address may use lowercase letters, digits and dashes", ErrInvalid)
+		}
+	}
+	return raw, nil
+}
+
+func (s Share) Protected() bool { return s.PasswordHash != "" }
+
+func (s Share) Expired(now time.Time) bool {
+	return s.ExpiresAt != nil && !now.Before(*s.ExpiresAt)
+}
+
+// APIToken lets a program act as the account without a login. Only its hash
+// is stored; the token itself is shown once, when it is made.
+type APIToken struct {
+	ID         string
+	Name       string
+	TokenHash  string
+	ReadOnly   bool
+	CreatedAt  time.Time
+	ExpiresAt  *time.Time
+	LastUsedAt *time.Time
+}
+
+func (t APIToken) Expired(now time.Time) bool {
+	return t.ExpiresAt != nil && !now.Before(*t.ExpiresAt)
+}

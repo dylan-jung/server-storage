@@ -1,0 +1,26 @@
+package domain
+
+type PrincipalKind int
+
+const (
+	PrincipalAnonymous PrincipalKind = iota
+	PrincipalAdmin
+	// PrincipalShareGuest holds a valid (unexpired, unlocked) share link.
+	PrincipalShareGuest
+)
+
+// Principal is whoever a request acts as. Adapters only establish it;
+// whether it may do something is decided by the policy in this package.
+type Principal struct {
+	Kind      PrincipalKind
+	UserID    string
+	ShareRoot NodeID // for share guests: the shared node
+	// ViaToken marks a request made with an API token rather than a login.
+	// Such a request cannot manage tokens, and ReadOnly bars every change.
+	ViaToken bool
+	ReadOnly bool
+}
+
+func Anonymous() Principal { return Principal{Kind: PrincipalAnonymous} }
+
+func (p Principal) IsAdmin() bool { return p.Kind == PrincipalAdmin }
