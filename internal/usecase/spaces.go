@@ -96,7 +96,7 @@ func (s *Spaces) TokensOf(ctx context.Context, p domain.Principal, spaceID strin
 	if err != nil {
 		return nil, err
 	}
-	all, err := s.Tokens.List(ctx, p)
+	all, err := s.Tokens.Tokens.List(ctx)
 	if err != nil {
 		return nil, err
 	}

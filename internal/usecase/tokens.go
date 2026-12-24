@@ -99,7 +99,18 @@ func (t *Tokens) List(ctx context.Context, p domain.Principal) ([]domain.APIToke
 	if err := requireOwner(p); err != nil {
 		return nil, err
 	}
-	return t.Tokens.List(ctx)
+	all, err := t.Tokens.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// Tokens of a service space are listed with that space, not here.
+	out := []domain.APIToken{}
+	for _, rec := range all {
+		if rec.Scope == "" {
+			out = append(out, rec)
+		}
+	}
+	return out, nil
 }
 
 func (t *Tokens) Revoke(ctx context.Context, p domain.Principal, id string) error {

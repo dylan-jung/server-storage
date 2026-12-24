@@ -34,7 +34,8 @@ export function TokensPage() {
         <button className="btn primary" onClick={() => setCreating(true)}><Icon name="plus" /> New token</button>
       </header>
       <p className="meta-line muted">
-        A token lets a script or an agent upload and download without logging in. Send it as <code>Authorization: Bearer …</code>.
+        Your own tokens, for your scripts and agents: they reach the whole library. Send one as <code>Authorization: Bearer …</code>.
+        {' '}A connected service does not get one of these; its tokens live in its space, under Connected services on the Files page.
       </p>
       {tokens.data && items.length === 0 ? (
         <EmptyState icon="key" title="No tokens yet">Create one for each program that needs access, so each can be revoked alone.</EmptyState>
@@ -47,7 +48,7 @@ export function TokensPage() {
             {items.map((t) => (
               <tr key={t.id} className={t.expired ? 'dim' : ''}>
                 <td><span className="name-text"><span>{t.name}</span><span className="sub">created {formatDate(t.createdAt)}</span></span></td>
-                <td>{ACCESS[t.access]}{t.space && <span className="sub"> in the space of {t.space}</span>}{t.access === 'issue' && !t.space && <span className="sub"> into {t.uploadsBelow ? `${t.uploadsBelow}/` : 'any folder'}</span>}</td>
+                <td>{ACCESS[t.access]}{t.access === 'issue' && <span className="sub"> into {t.uploadsBelow ? `${t.uploadsBelow}/` : 'any folder'}</span>}</td>
                 <td className="date">{t.lastUsedAt ? formatDate(t.lastUsedAt) : 'never'}</td>
                 <td className="date">{t.expired ? 'expired' : t.expiresAt ? new Date(t.expiresAt).toLocaleDateString() : 'never'}</td>
                 <td className="actions">
@@ -115,7 +116,7 @@ function CreateToken({ onClose, onCreated }: { onClose: () => void; onCreated: (
           <label className="field">
             <span>Access</span>
             <select className="input" value={access} onChange={(e) => setAccess(e.target.value as TokenAccess)}>
-              {(Object.keys(ACCESS) as TokenAccess[]).map((a) => <option key={a} value={a}>{ACCESS[a]}</option>)}
+              {(Object.keys(ACCESS) as TokenAccess[]).filter((a) => a !== 'issue').map((a) => <option key={a} value={a}>{ACCESS[a]}</option>)}
             </select>
           </label>
           <label className="field">

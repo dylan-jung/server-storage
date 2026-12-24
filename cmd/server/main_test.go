@@ -756,6 +756,10 @@ func TestSpaces(t *testing.T) {
 		t.Errorf("tokens of a space without a login = %d", res.StatusCode)
 	}
 	rw := "Bearer " + admin.json("POST", "/api/tokens", map[string]any{"name": "rw"}, 201)["token"].(string)
+	// The owner's own tokens and a service's tokens are listed apart.
+	if own := admin.json("GET", "/api/tokens", nil, 200)["tokens"].([]any); len(own) != 1 || own[0].(map[string]any)["name"] != "rw" {
+		t.Errorf("the owner's tokens = %v", own)
+	}
 	bot.do("PUT", "/api/fs/private/plan.txt", strings.NewReader("mine"), "Authorization", rw)
 	// A token of the space sees the space and nothing else.
 	for _, tok := range []string{auth, reader} {
