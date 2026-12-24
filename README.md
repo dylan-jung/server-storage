@@ -107,6 +107,32 @@ A ticket can do only that: it reads nothing, lists nothing, deletes nothing and
 dies on finish or after its lifetime (default 10 minutes, at most an hour, at
 most 2000 files). An upload abandoned unfinished is moved to the trash.
 
+### Connected services
+
+A service that stores things here (a lab notebook, a pipeline) gets a
+**space**: a folder of its own with its own limit, listed under *Connected
+services* on the Files page, apart from your files. What the service stores
+there as one whole is an **artifact**: a folder frozen at an address, shown
+with its title, description and a few values.
+
+Connect a service on the Files page, then add tokens in the space's settings.
+A space can hold several tokens, each with its own rights (`read`, `publish`
+or `issue`) and expiry. A token of a space reads, searches and freezes inside
+that space only and never changes or deletes anything; new artifacts arrive
+through upload tickets. These tokens are managed with their space and do not
+appear on the API tokens page, which holds your own.
+
+| Request (owner's login) | Does |
+| --- | --- |
+| `POST /api/spaces {"name","quotaMB"}` | Make a space (`quotaMB` 0 = no limit of its own) |
+| `GET /api/spaces` | Spaces with their use, limit and number of artifacts |
+| `PATCH /api/spaces/<id> {"quotaMB"}` | Change the limit |
+| `GET`, `POST /api/spaces/<id>/tokens` | List tokens; add one with `{"name","access","expiresInDays"}` |
+
+A folder listing marks an artifact with
+`artifact: {id, url, title, description, values, files, bytes, createdAt}`,
+read from the `description` and `metrics` of its `manifest.json`.
+
 ### Publishing results that must not change
 
 A **bundle** is a frozen copy of a folder (or one file). It keeps the content
@@ -215,6 +241,7 @@ cd web && npm run dev            # UI with hot reload, proxies to :8080
 
 ## Not built yet
 
-Postgres, API tokens, webhooks, OIDC login, resumable (tus) uploads, a
+Postgres, webhooks, per-space policies beyond the limit (who may read,
+how long things are kept, versions), disconnecting a space, OIDC login, resumable (tus) uploads, a
 command to move blobs between storage backends, and cleanup of blobs
 orphaned by a crash mid-upload.
