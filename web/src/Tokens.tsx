@@ -47,7 +47,7 @@ export function TokensPage() {
             {items.map((t) => (
               <tr key={t.id} className={t.expired ? 'dim' : ''}>
                 <td><span className="name-text"><span>{t.name}</span><span className="sub">created {formatDate(t.createdAt)}</span></span></td>
-                <td>{ACCESS[t.access]}</td>
+                <td>{ACCESS[t.access]}{t.access === 'issue' && <span className="sub"> into {t.uploadsBelow ? `${t.uploadsBelow}/` : 'any folder'}</span>}</td>
                 <td className="date">{t.lastUsedAt ? formatDate(t.lastUsedAt) : 'never'}</td>
                 <td className="date">{t.expired ? 'expired' : t.expiresAt ? new Date(t.expiresAt).toLocaleDateString() : 'never'}</td>
                 <td className="actions">
@@ -84,16 +84,22 @@ export function TokensPage() {
   );
 }
 
-const ACCESS: Record<TokenAccess, string> = { write: 'Read and write', publish: 'Read and publish', read: 'Read only' };
+const ACCESS: Record<TokenAccess, string> = {
+  write: 'Read and write',
+  issue: 'Read, publish and accept uploads',
+  publish: 'Read and publish',
+  read: 'Read only',
+};
 
 function CreateToken({ onClose, onCreated }: { onClose: () => void; onCreated: (t: ApiToken) => void }) {
   const [name, setName] = useState('');
   const [access, setAccess] = useState<TokenAccess>('write');
+  const [below, setBelow] = useState('');
   const [days, setDays] = useState(0);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     try {
-      onCreated(await api.createToken({ name, access, expiresInDays: days }));
+      onCreated(await api.createToken({ name, access, uploadsBelow: below, expiresInDays: days }));
     } catch (err) {
       toast(errorMessage(err), 'error');
     }
@@ -123,6 +129,13 @@ function CreateToken({ onClose, onCreated }: { onClose: () => void; onCreated: (
             </select>
           </label>
         </div>
+        {access === 'issue' && (
+          <label className="field">
+            <span>Accept uploads only below this folder</span>
+            <input className="input mono" placeholder="labbook" value={below} onChange={(e) => setBelow(e.target.value)} required />
+            <span className="sub">Whoever holds this token can let others add new files there and publish them. It cannot change or delete anything.</span>
+          </label>
+        )}
         <div className="dialog-actions">
           <button type="button" className="btn" onClick={onClose}>Cancel</button>
           <button className="btn primary">Create token</button>

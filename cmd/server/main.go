@@ -41,6 +41,7 @@ type app struct {
 	shares  *usecase.Shares
 	tokens  *usecase.Tokens
 	bundles *usecase.Bundles
+	uploads *usecase.Uploads
 	close   func()
 }
 
@@ -95,6 +96,7 @@ func compose(ctx context.Context, cfg config.Config) (*app, error) {
 		Library: a.library, Bundles: db.Bundles(), Refs: db.Bundles(),
 		Blobs: blobs, Secrets: secrets, Clock: clock,
 	}
+	a.uploads = &usecase.Uploads{Library: a.library, Bundles: a.bundles, Tickets: db.Tickets(), Secrets: secrets, Clock: clock}
 	return a, nil
 }
 
@@ -127,7 +129,7 @@ func run(log *slog.Logger) error {
 	}
 
 	if cfg.TrashRetention > 0 {
-		go housekeeping(ctx, log, a.library, cfg.TrashRetention)
+		go housekeeping(ctx, log, a.library, a.uploads, cfg.TrashRetention)
 	}
 
 	api := &httpapi.Server{
@@ -164,10 +166,15 @@ func run(log *slog.Logger) error {
 }
 
 // housekeeping permanently deletes what has outstayed the trash retention.
-func housekeeping(ctx context.Context, log *slog.Logger, lib *usecase.Library, keep time.Duration) {
-	tick := time.NewTicker(time.Hour)
+func housekeeping(ctx context.Context, log *slog.Logger, lib *usecase.Library, uploads *usecase.Uploads, keep time.Duration) {
+	tick := time.NewTicker(10 * time.Minute)
 	defer tick.Stop()
 	for {
+		if n, err := uploads.Sweep(ctx); err != nil {
+			log.Error("upload cleanup failed", "err", err)
+		} else if n > 0 {
+			log.Info("abandoned uploads moved to the trash", "count", n)
+		}
 		if n, err := lib.PurgeExpired(ctx, keep); err != nil {
 			log.Error("trash cleanup failed", "err", err)
 		} else if n > 0 {

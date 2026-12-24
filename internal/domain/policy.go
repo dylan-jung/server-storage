@@ -1,5 +1,7 @@
 package domain
 
+import "strings"
+
 // A chain is a node followed by its ancestors: chain[0] is the node itself
 // and the last element is the root.
 
@@ -53,4 +55,30 @@ func Sealed(chain []Node) bool {
 // to a caller that may not write.
 func CanPublish(p Principal) bool {
 	return CanWrite(p) || p.IsAdmin() && p.Publish
+}
+
+// CanIssue reports whether p may hand out an upload ticket for the path.
+func CanIssue(p Principal, path []string) bool {
+	if CanWrite(p) {
+		return true
+	}
+	if !p.IsAdmin() || !p.Issue {
+		return false
+	}
+	var prefix []string
+	for _, part := range strings.Split(p.IssuePrefix, "/") {
+		if part != "" {
+			prefix = append(prefix, part)
+		}
+	}
+	// Strictly below the prefix: the prefix folder itself is not a run.
+	if len(path) <= len(prefix) {
+		return false
+	}
+	for i, part := range prefix {
+		if path[i] != part {
+			return false
+		}
+	}
+	return true
 }

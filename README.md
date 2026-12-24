@@ -92,6 +92,21 @@ anything, so it suits a service that only browses and publishes).
 `GET /api/me` tells a caller whether its credential works and what it may do:
 `{"via":"token","name":"...","access":"publish","canWrite":false,"canPublish":true}`.
 
+A fourth level, `issue`, is `publish` plus handing out **upload tickets**, and
+can be confined to one folder (`uploadsBelow`). It is for a service that lets a
+person's own machine upload without keeping a lasting credential there:
+
+```
+POST /api/uploads {"prefix": "labbook/project/run", "ttlSeconds": 600}   (token)
+     -> 201 {"ticket", "putUrl", "path", "expiresAt"}      the folder must be new
+PUT  <putUrl><relative/path>      add one new file (never replaces); no other credential
+POST <putUrl>finish {"title"}     freeze into a bundle; same answer as POST /api/bundles
+```
+
+A ticket can do only that: it reads nothing, lists nothing, deletes nothing and
+dies on finish or after its lifetime (default 10 minutes, at most an hour, at
+most 2000 files). An upload abandoned unfinished is moved to the trash.
+
 ### Publishing results that must not change
 
 A **bundle** is a frozen copy of a folder (or one file). It keeps the content

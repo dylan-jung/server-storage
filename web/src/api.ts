@@ -128,7 +128,7 @@ export const api = {
   describe: (scope: Scope, id: string) => request<Listing>('GET', `${scope.api}/nodes/${id}`),
   search: (q: string) => request<{ results: Node[] }>('GET', `/api/search?q=${encodeURIComponent(q)}`),
   listTokens: () => request<{ tokens: ApiToken[] }>('GET', '/api/tokens'),
-  createToken: (input: { name: string; access: TokenAccess; expiresInDays: number }) =>
+  createToken: (input: { name: string; access: TokenAccess; uploadsBelow?: string; expiresInDays: number }) =>
     request<ApiToken>('POST', '/api/tokens', input),
   revokeToken: (id: string) => request<void>('DELETE', `/api/tokens/${id}`),
   usage: () => request<{ files: number; bytes: number; quota: number }>('GET', '/api/usage'),
@@ -190,13 +190,15 @@ export function upload(parent: string, name: string, body: Blob | string, opts: 
   });
 }
 
-export type TokenAccess = 'read' | 'publish' | 'write';
+export type TokenAccess = 'read' | 'publish' | 'issue' | 'write';
 
 export interface ApiToken {
   id: string;
   name: string;
   readOnly: boolean;
   access: TokenAccess;
+  /** For an issue token: the folder its uploads are confined to. */
+  uploadsBelow?: string;
   createdAt: number;
   expiresAt?: number;
   lastUsedAt?: number;

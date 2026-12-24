@@ -23,8 +23,11 @@ type Tokens struct {
 type NewToken struct {
 	Name     string
 	ReadOnly bool
-	Publish  bool          // with ReadOnly: may also freeze bundles
-	TTL      time.Duration // 0 = never expires
+	Publish  bool // with ReadOnly: may also freeze bundles
+	Issue    bool // with Publish: may also hand out upload tickets
+	// IssuePrefix confines the tickets to below this path; empty = anywhere.
+	IssuePrefix string
+	TTL         time.Duration // 0 = never expires
 }
 
 // requireOwner: tokens are managed only from a real login, so that a leaked
@@ -60,7 +63,21 @@ func (t *Tokens) Create(ctx context.Context, p domain.Principal, in NewToken) (d
 		TokenHash: t.Secrets.HashToken(secret),
 		ReadOnly:  in.ReadOnly,
 		Publish:   in.ReadOnly && in.Publish,
+		Issue:     in.ReadOnly && in.Publish && in.Issue,
 		CreatedAt: now,
+	}
+	if rec.Issue {
+		var parts []string
+		for _, part := range strings.Split(in.IssuePrefix, "/") {
+			if part == "" {
+				continue
+			}
+			if _, err := domain.ParseName(part); err != nil {
+				return domain.APIToken{}, "", fmt.Errorf("%w: the folder for uploads is not a valid path", domain.ErrInvalid)
+			}
+			parts = append(parts, part)
+		}
+		rec.IssuePrefix = strings.Join(parts, "/")
 	}
 	if in.TTL > 0 {
 		at := now.Add(in.TTL)
@@ -102,5 +119,5 @@ func (t *Tokens) Authenticate(ctx context.Context, secret string) domain.Princip
 	if rec.LastUsedAt == nil || now.Sub(*rec.LastUsedAt) > time.Minute {
 		_ = t.Tokens.Touch(ctx, rec.ID, now)
 	}
-	return domain.Principal{Kind: domain.PrincipalAdmin, UserID: "token:" + rec.ID, ViaToken: true, ReadOnly: rec.ReadOnly, Publish: rec.Publish, Label: rec.Name}
+	return domain.Principal{Kind: domain.PrincipalAdmin, UserID: "token:" + rec.ID, ViaToken: true, ReadOnly: rec.ReadOnly, Publish: rec.Publish, Issue: rec.Issue, IssuePrefix: rec.IssuePrefix, Label: rec.Name}
 }

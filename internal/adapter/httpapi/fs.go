@@ -140,10 +140,12 @@ func requireWritable(p domain.Principal) error {
 
 // ---- API tokens ----
 
-func accessName(readOnly, publish bool) string {
+func accessName(readOnly, publish, issue bool) string {
 	switch {
 	case !readOnly:
 		return "write"
+	case publish && issue:
+		return "issue"
 	case publish:
 		return "publish"
 	}
@@ -161,26 +163,29 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request, p domain.Principal) 
 		via, name = "token", p.Label
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"via": via, "name": name, "access": accessName(p.ReadOnly, p.Publish),
+		"via": via, "name": name, "access": accessName(p.ReadOnly, p.Publish, p.Issue),
 		"canWrite": domain.CanWrite(p), "canPublish": domain.CanPublish(p),
+		"canIssue": domain.CanWrite(p) || p.Issue, "uploadsBelow": p.IssuePrefix,
 	})
 }
 
 type tokenDTO struct {
-	ID         string `json:"id"`
-	Name       string `json:"name"`
-	ReadOnly   bool   `json:"readOnly"`
-	Access     string `json:"access"` // read, publish or write
-	CreatedAt  int64  `json:"createdAt"`
-	ExpiresAt  int64  `json:"expiresAt,omitempty"`
-	LastUsedAt int64  `json:"lastUsedAt,omitempty"`
-	Expired    bool   `json:"expired"`
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	ReadOnly bool   `json:"readOnly"`
+	Access   string `json:"access"` // read, publish, issue or write
+	// UploadsBelow confines an issue token's upload tickets to this folder.
+	UploadsBelow string `json:"uploadsBelow,omitempty"`
+	CreatedAt    int64  `json:"createdAt"`
+	ExpiresAt    int64  `json:"expiresAt,omitempty"`
+	LastUsedAt   int64  `json:"lastUsedAt,omitempty"`
+	Expired      bool   `json:"expired"`
 	// Token is present only in the reply that creates it.
 	Token string `json:"token,omitempty"`
 }
 
 func toToken(t domain.APIToken, now time.Time) tokenDTO {
-	dto := tokenDTO{ID: t.ID, Name: t.Name, ReadOnly: t.ReadOnly, Access: accessName(t.ReadOnly, t.Publish), CreatedAt: t.CreatedAt.UnixMilli(), Expired: t.Expired(now)}
+	dto := tokenDTO{ID: t.ID, Name: t.Name, ReadOnly: t.ReadOnly, Access: accessName(t.ReadOnly, t.Publish, t.Issue), UploadsBelow: t.IssuePrefix, CreatedAt: t.CreatedAt.UnixMilli(), Expired: t.Expired(now)}
 	if t.ExpiresAt != nil {
 		dto.ExpiresAt = t.ExpiresAt.UnixMilli()
 	}
@@ -208,6 +213,7 @@ func (s *Server) createToken(w http.ResponseWriter, r *http.Request, p domain.Pr
 		Name          string  `json:"name"`
 		ReadOnly      bool    `json:"readOnly"`
 		Access        string  `json:"access"`
+		UploadsBelow  string  `json:"uploadsBelow"`
 		ExpiresInDays float64 `json:"expiresInDays"`
 	}
 	if !readJSON(w, r, &in) {
@@ -215,14 +221,15 @@ func (s *Server) createToken(w http.ResponseWriter, r *http.Request, p domain.Pr
 	}
 	switch in.Access {
 	case "", "write":
-	case "read", "publish":
+	case "read", "publish", "issue":
 		in.ReadOnly = true
 	default:
-		writeError(w, http.StatusBadRequest, "invalid", `access must be "read", "publish" or "write"`)
+		writeError(w, http.StatusBadRequest, "invalid", `access must be "read", "publish", "issue" or "write"`)
 		return
 	}
 	rec, secret, err := s.Tokens.Create(r.Context(), p, usecase.NewToken{
-		Name: in.Name, ReadOnly: in.ReadOnly, Publish: in.Access == "publish", TTL: time.Duration(in.ExpiresInDays * 24 * float64(time.Hour)),
+		Name: in.Name, ReadOnly: in.ReadOnly, Publish: in.Access == "publish" || in.Access == "issue",
+		Issue: in.Access == "issue", IssuePrefix: in.UploadsBelow, TTL: time.Duration(in.ExpiresInDays * 24 * float64(time.Hour)),
 	})
 	if err != nil {
 		s.fail(w, r, err)

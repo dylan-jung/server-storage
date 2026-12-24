@@ -92,6 +92,18 @@ var migrations = []string{
 	);
 	CREATE INDEX bundle_files_blob ON bundle_files(blob_key);`,
 	`ALTER TABLE api_tokens ADD COLUMN publish INTEGER NOT NULL DEFAULT 0;`,
+	`ALTER TABLE api_tokens ADD COLUMN issue INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE api_tokens ADD COLUMN issue_prefix TEXT NOT NULL DEFAULT '';
+	CREATE TABLE upload_tickets (
+		id          TEXT PRIMARY KEY,
+		ticket_hash TEXT NOT NULL UNIQUE,
+		folder      TEXT NOT NULL,
+		path        TEXT NOT NULL,
+		files       INTEGER NOT NULL DEFAULT 0,
+		created_at  INTEGER NOT NULL,
+		expires_at  INTEGER NOT NULL,
+		finished_at INTEGER
+	);`,
 }
 
 type DB struct {
@@ -163,6 +175,7 @@ func (d *DB) Sessions() *Sessions { return &Sessions{db: d.sql} }
 func (d *DB) Shares() *Shares     { return &Shares{db: d.sql} }
 func (d *DB) Tokens() *Tokens     { return &Tokens{db: d.sql} }
 func (d *DB) Bundles() *Bundles   { return &Bundles{db: d.sql} }
+func (d *DB) Tickets() *Tickets   { return &Tickets{db: d.sql} }
 
 // ---- shared helpers ----
 

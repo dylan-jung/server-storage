@@ -71,12 +71,28 @@ type APIToken struct {
 	TokenHash string
 	ReadOnly  bool
 	// Publish: a read-only token that may also freeze bundles.
-	Publish    bool
-	CreatedAt  time.Time
-	ExpiresAt  *time.Time
-	LastUsedAt *time.Time
+	Publish bool
+	// Issue: may also hand out upload tickets, only below IssuePrefix when set.
+	Issue       bool
+	IssuePrefix string
+	CreatedAt   time.Time
+	ExpiresAt   *time.Time
+	LastUsedAt  *time.Time
 }
 
 func (t APIToken) Expired(now time.Time) bool {
 	return t.ExpiresAt != nil && !now.Before(*t.ExpiresAt)
+}
+
+// An UploadTicket lets whoever holds it add new files below one folder and
+// freeze them once. It can read nothing and change nothing that exists.
+type UploadTicket struct {
+	ID         string
+	TicketHash string
+	Folder     NodeID // made for this ticket, empty at the start
+	Path       string
+	Files      int
+	CreatedAt  time.Time
+	ExpiresAt  time.Time
+	FinishedAt *time.Time
 }

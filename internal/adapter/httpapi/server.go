@@ -23,6 +23,7 @@ type Server struct {
 	Shares  *usecase.Shares
 	Tokens  *usecase.Tokens
 	Bundles *usecase.Bundles
+	Uploads *usecase.Uploads
 	// Static is the built web app; nil serves the API only.
 	Static fs.FS
 	Log    *slog.Logger
@@ -98,6 +99,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /a/{id}/raw/{path...}", s.bundleRaw)
 	mux.HandleFunc("OPTIONS /a/{rest...}", s.bundlePreflight)
 
+	// Upload tickets: add new files to one new folder, then freeze it.
+	mux.HandleFunc("POST /api/uploads", s.user(s.issueUpload))
+	mux.HandleFunc("PUT /u/{ticket}/{path...}", s.ticketPut)
+	mux.HandleFunc("POST /u/{ticket}/finish", s.ticketFinish)
+	mux.HandleFunc("OPTIONS /u/{rest...}", s.ticketPreflight)
+
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "no such endpoint")
 	})
@@ -107,6 +114,9 @@ func (s *Server) Handler() http.Handler {
 
 	// Browsers may not make state-changing requests to us from other sites.
 	protect := http.NewCrossOriginProtection()
+	// Ticket requests carry their credential in the address, not in a cookie,
+	// so another origin cannot ride on a visitor's login through them.
+	protect.AddInsecureBypassPattern("/u/")
 	return protect.Handler(mux)
 }
 

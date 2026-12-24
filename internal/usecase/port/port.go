@@ -125,3 +125,14 @@ type BundleRepository interface {
 type BlobRefs interface {
 	InUse(ctx context.Context, key string) (bool, error)
 }
+
+type TicketRepository interface {
+	Insert(ctx context.Context, t domain.UploadTicket) error
+	ByHash(ctx context.Context, ticketHash string) (domain.UploadTicket, error)
+	// AddFile counts one more file; domain.ErrTooLarge once limit is reached.
+	AddFile(ctx context.Context, id string, limit int) error
+	Finish(ctx context.Context, id string, at time.Time) error
+	// Abandoned lists unfinished tickets that expired before the given time.
+	Abandoned(ctx context.Context, before time.Time) ([]domain.UploadTicket, error)
+	Delete(ctx context.Context, id string) error
+}

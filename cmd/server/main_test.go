@@ -87,7 +87,7 @@ func start(t *testing.T) (admin, visitor *client, dataDir string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	api := &httpapi.Server{Auth: a.auth, Library: a.library, Shares: a.shares, Tokens: a.tokens, Bundles: a.bundles, Log: slog.New(slog.DiscardHandler)}
+	api := &httpapi.Server{Auth: a.auth, Library: a.library, Shares: a.shares, Tokens: a.tokens, Bundles: a.bundles, Uploads: a.uploads, Log: slog.New(slog.DiscardHandler)}
 	srv := httptest.NewServer(api.Handler())
 	t.Cleanup(func() { srv.Close(); a.close() })
 
@@ -636,5 +636,108 @@ func TestBundles(t *testing.T) {
 	}
 	if used := admin.json("GET", "/api/usage", nil, 200)["bytes"].(float64); used != 13+8+25+1+28 {
 		t.Errorf("usage after deleting the first bundle = %v", used)
+	}
+}
+
+func TestUploadTickets(t *testing.T) {
+	admin, bot, _ := start(t)
+	tok := func(in map[string]any) string {
+		return "Bearer " + admin.json("POST", "/api/tokens", in, 201)["token"].(string)
+	}
+	issuer := tok(map[string]any{"name": "labbook", "access": "issue", "uploadsBelow": "labbook"})
+	pub := tok(map[string]any{"name": "pub", "access": "publish"})
+	rw := tok(map[string]any{"name": "rw"})
+	issue := func(auth string, in map[string]any) (int, map[string]any) {
+		t.Helper()
+		raw, _ := json.Marshal(in)
+		res, body := bot.do("POST", "/api/uploads", bytes.NewReader(raw), "Authorization", auth, "Content-Type", "application/json")
+		var out map[string]any
+		_ = json.Unmarshal(body, &out)
+		return res.StatusCode, out
+	}
+	if res, body := bot.do("GET", "/api/me", nil, "Authorization", issuer); !strings.Contains(string(body), `"canIssue":true`) ||
+		!strings.Contains(string(body), `"uploadsBelow":"labbook"`) || !strings.Contains(string(body), `"canWrite":false`) || !strings.Contains(string(body), `"access":"issue"`) {
+		t.Errorf("me = %d %s", res.StatusCode, body)
+	}
+	bot.do("PUT", "/api/fs/secret/plan.txt", strings.NewReader("private"), "Authorization", rw)
+	bot.do("PUT", "/api/fs/labbook/old/run/a.txt", strings.NewReader("old"), "Authorization", rw)
+
+	for what, c := range map[string]struct {
+		auth string
+		path string
+		want int
+	}{
+		"a publish token":      {pub, "labbook/p/r1", 403},
+		"outside the prefix":   {issuer, "secret/x", 403},
+		"a look-alike prefix":  {issuer, "labbook2/x", 403},
+		"the prefix itself":    {issuer, "labbook", 403},
+		"nothing":              {issuer, "", 400},
+		"a folder that exists": {issuer, "labbook/old/run", 409},
+		"no credential":        {"", "labbook/p/r1", 401},
+		"dots":                 {issuer, "labbook/../secret", 400},
+	} {
+		if code, out := issue(c.auth, map[string]any{"prefix": c.path}); code != c.want {
+			t.Errorf("issuing with %s = %d %v, want %d", what, code, out, c.want)
+		}
+	}
+	if code, _ := issue(issuer, map[string]any{"prefix": "labbook/p/long", "ttlSeconds": 7200}); code != 400 {
+		t.Errorf("a two-hour ticket = %d", code)
+	}
+	if res, _ := bot.do("PUT", "/api/fs/labbook/x.txt", strings.NewReader("x"), "Authorization", issuer); res.StatusCode != 403 {
+		t.Errorf("an issue token writing directly = %d", res.StatusCode)
+	}
+
+	code, made := issue(issuer, map[string]any{"prefix": "labbook/p/r1", "ttlSeconds": 300})
+	if code != 201 || !strings.HasPrefix(made["ticket"].(string), "sut_") || !strings.HasSuffix(made["putUrl"].(string), "/u/"+made["ticket"].(string)+"/") {
+		t.Fatalf("issue = %d %v", code, made)
+	}
+	u := "/u/" + made["ticket"].(string) + "/"
+	// The ticket alone uploads, from any origin, with no other credential.
+	if res, body := bot.do("PUT", u+"figures/acc.png", strings.NewReader("PNG"), "Origin", "tauri://localhost", "Sec-Fetch-Site", "cross-site"); res.StatusCode != 201 || res.Header.Get("Access-Control-Allow-Origin") != "*" {
+		t.Fatalf("ticket put = %d %s", res.StatusCode, body)
+	}
+	bot.do("PUT", u+"manifest.json", strings.NewReader(`{"description":"from a ticket"}`))
+	if res, _ := bot.do("PUT", u+"figures/acc.png", strings.NewReader("again")); res.StatusCode != 409 {
+		t.Errorf("a ticket overwriting = %d", res.StatusCode)
+	}
+	if res, _ := bot.do("PUT", u+"../../secret/plan.txt", strings.NewReader("x")); res.StatusCode < 400 {
+		t.Errorf("a ticket escaping its folder = %d", res.StatusCode)
+	}
+	for _, m := range []string{"GET", "DELETE"} {
+		if res, _ := bot.do(m, u+"figures/acc.png", nil); res.StatusCode < 400 || res.StatusCode == 410 {
+			t.Errorf("a ticket doing %s = %d", m, res.StatusCode)
+		}
+	}
+	// A ticket is not an API token.
+	if res, _ := bot.do("GET", "/api/fs/secret/plan.txt", nil, "Authorization", "Bearer "+made["ticket"].(string)); res.StatusCode != 404 {
+		t.Errorf("a ticket used as a token = %d", res.StatusCode)
+	}
+	if res, _ := bot.do("PUT", "/u/sut_wrong/a.txt", strings.NewReader("x")); res.StatusCode != 404 {
+		t.Errorf("a wrong ticket = %d", res.StatusCode)
+	}
+
+	res, body := bot.do("POST", u+"finish", strings.NewReader(`{"title":"Run one"}`), "Content-Type", "application/json")
+	var b map[string]any
+	_ = json.Unmarshal(body, &b)
+	if res.StatusCode != 201 || b["title"] != "Run one" || b["files"].(float64) != 1 || b["path"] != "labbook/p/r1" {
+		t.Fatalf("finish = %d %s", res.StatusCode, body)
+	}
+	if res, got := bot.do("GET", "/a/"+b["id"].(string)+"/raw/figures/acc.png", nil); res.StatusCode != 200 || string(got) != "PNG" {
+		t.Errorf("the bundle = %d %q", res.StatusCode, got)
+	}
+	if _, got := bot.do("GET", "/a/"+b["id"].(string)+"/manifest.json", nil); !strings.Contains(string(got), "from a ticket") {
+		t.Errorf("manifest: %s", got)
+	}
+	// Used up.
+	if res, _ := bot.do("PUT", u+"late.txt", strings.NewReader("x")); res.StatusCode != 404 {
+		t.Errorf("put after finish = %d", res.StatusCode)
+	}
+	if res, _ := bot.do("POST", u+"finish", nil); res.StatusCode != 404 {
+		t.Errorf("finish twice = %d", res.StatusCode)
+	}
+	// An empty upload cannot be finished, and stays open.
+	_, empty := issue(issuer, map[string]any{"prefix": "labbook/p/r2"})
+	if res, _ := bot.do("POST", "/u/"+empty["ticket"].(string)+"/finish", nil); res.StatusCode != 400 {
+		t.Errorf("finishing nothing = %d", res.StatusCode)
 	}
 }

@@ -21,6 +21,10 @@ type Principal struct {
 	ReadOnly bool
 	// Publish lets a read-only caller freeze what it can read into bundles.
 	Publish bool
+	// Issue lets the caller hand out upload tickets, below IssuePrefix when
+	// that is set.
+	Issue       bool
+	IssuePrefix string
 	// Label names the token in use, for the caller's own information.
 	Label string
 }
