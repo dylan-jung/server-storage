@@ -4,7 +4,9 @@
   "description": "파일시스템에 저장하고 public하게 접근할 수 있도록 하는 서버",
   "main": "app.js",
   "scripts": {
-    "start": "nodemon app.js"
+    "start": "node app.js",
+    "dev": "nodemon --ignore public/ app.js",
+    "test": "node --test"
   },
   "repository": {
     "type": "git",

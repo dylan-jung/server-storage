@@ -36,6 +36,26 @@
             display: none;
         }
 
+        .new-md-form {
+            display: flex;
+            gap: 0.75rem;
+            flex-wrap: wrap;
+        }
+        .new-md-form .text-input { flex: 1 1 200px; }
+
+        .upload-queue { display: grid; gap: 0.6rem; }
+        .upload-row { font-size: 0.9rem; }
+        .upload-row-head { display: flex; justify-content: space-between; gap: 1rem; margin-bottom: 0.3rem; }
+        .upload-row-name { overflow-wrap: anywhere; }
+        .upload-row-state { color: #94a3b8; white-space: nowrap; }
+        .upload-row.done .upload-row-state { color: #4ade80; }
+        .upload-row.failed .upload-row-state { color: #f87171; }
+        .upload-row.failed .progress > span { background: #ef4444; }
+
+        .header-links { margin-top: 0.75rem; display: flex; gap: 0.5rem; justify-content: center; }
+        .bulk-bar { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.75rem; font-size: 0.9rem; }
+        .bulk-bar label { display: inline-flex; align-items: center; gap: 0.5rem; cursor: pointer; }
+
     </style>
 </head>
 <body>
@@ -43,6 +63,10 @@
         <header>
             <h1>Dashboard</h1>
             <p class="subtitle">Manage your files and uploads</p>
+            <div class="header-links">
+                <a href="/" class="btn btn-ghost btn-sm">Public page</a>
+                <button type="button" id="logout-btn" class="btn btn-ghost btn-sm" hidden>Logout</button>
+            </div>
         </header>
 
         <main class="card">
@@ -62,13 +86,27 @@
                         <polyline points="17 8 12 3 7 8"></polyline>
                         <line x1="12" y1="3" x2="12" y2="15"></line>
                     </svg>
-                    <p style="margin-bottom: 0.5rem; font-weight: 500;">Click to upload or drag and drop</p>
+                    <p style="margin-bottom: 0.5rem; font-weight: 500;">Click to upload or drag and drop (multiple files OK)</p>
                     <p style="font-size: 0.9rem; color: #94a3b8;">Any file type supported</p>
-                    <input type="file" id="file-input" class="file-input" name="file" accept="application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.hancom.hwp,application/haansoft-hwp,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required>
+                    <input type="file" id="file-input" class="file-input" name="file" multiple accept="application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.hancom.hwp,application/haansoft-hwp,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
                 </div>
-                <div id="selected-file" style="margin-bottom: 1rem; text-align: center; display: none;"></div>
-                <button type="submit" class="btn btn-primary" style="width: 100%;">Upload File</button>
+                <div id="upload-queue" class="upload-queue"></div>
             </form>
+        </main>
+
+        <main class="card">
+            <h2 class="section-title">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 20h9"></path>
+                    <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+                </svg>
+                Markdown
+            </h2>
+            <form id="new-md-form" class="new-md-form">
+                <input type="text" id="new-md-name" class="text-input" placeholder="notes.md" autocomplete="off" spellcheck="false">
+                <button type="submit" class="btn btn-primary">New Markdown</button>
+            </form>
+            <p style="font-size: 0.85rem; color: #94a3b8; margin-top: 0.75rem;">Create a new file or click Edit on an existing .md file below.</p>
         </main>
 
         <main class="card">
@@ -82,132 +120,293 @@
                 </svg>
                 Existing Files
             </h2>
+            <p class="list-summary" id="summary"></p>
+            <div class="list-controls">
+                <input type="search" id="search" class="text-input" placeholder="Search files…" autocomplete="off" aria-label="Search files">
+                <select id="sort" class="select-input" aria-label="Sort files"></select>
+            </div>
+            <div class="bulk-bar" id="bulk-bar" hidden>
+                <label><input type="checkbox" id="select-all" class="file-check"> Select all</label>
+                <span class="muted" id="selected-count"></span>
+                <button type="button" id="bulk-delete" class="btn btn-danger btn-sm" disabled>Delete selected</button>
+            </div>
             <div id="file-list" class="file-list">
                 <div class="empty-state">Loading files...</div>
             </div>
         </main>
     </div>
 
+    <script src="common.js"></script>
     <script>
-        // File Upload Logic
         const dropZone = document.getElementById('drop-zone');
         const fileInput = document.getElementById('file-input');
-        const uploadForm = document.getElementById('upload-form');
-        const selectedFileDisplay = document.getElementById('selected-file');
+        const queueEl = document.getElementById('upload-queue');
+        const listContainer = document.getElementById('file-list');
+        const searchInput = document.getElementById('search');
+        const sortSelect = document.getElementById('sort');
+        const summary = document.getElementById('summary');
+        const bulkBar = document.getElementById('bulk-bar');
+        const selectAll = document.getElementById('select-all');
+        const bulkDeleteBtn = document.getElementById('bulk-delete');
+        const selectedCount = document.getElementById('selected-count');
+        const logoutBtn = document.getElementById('logout-btn');
 
+        let allFiles = [];
+        let maxUploadBytes = null;
+        const selected = new Set();
+
+        sortSelect.innerHTML = SS.sortOptions;
+        sortSelect.value = SS.getPref('ss-sort', 'name');
+
+        // ---- Upload ----
         dropZone.addEventListener('click', () => fileInput.click());
-
         dropZone.addEventListener('dragover', (e) => {
             e.preventDefault();
             dropZone.classList.add('dragover');
         });
-
-        dropZone.addEventListener('dragleave', () => {
-            dropZone.classList.remove('dragover');
-        });
-
+        dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
         dropZone.addEventListener('drop', (e) => {
             e.preventDefault();
             dropZone.classList.remove('dragover');
-            if (e.dataTransfer.files.length) {
-                fileInput.files = e.dataTransfer.files;
-                updateFileDisplay();
+            if (e.dataTransfer.files.length) uploadFiles([...e.dataTransfer.files]);
+        });
+        fileInput.addEventListener('change', () => {
+            if (fileInput.files.length) uploadFiles([...fileInput.files]);
+            fileInput.value = '';
+        });
+        document.getElementById('upload-form').addEventListener('submit', (e) => e.preventDefault());
+
+        let uploading = false;
+        async function uploadFiles(files) {
+            if (uploading) { SS.toast('An upload is already running', 'error'); return; }
+
+            const existing = new Set(allFiles.map((f) => f.name));
+            const clashes = files.filter((f) => existing.has(f.name.normalize('NFC')));
+            let conflict = 'overwrite';
+            if (clashes.length) {
+                const names = clashes.slice(0, 5).map((f) => f.name).join('\n');
+                const more = clashes.length > 5 ? `\n…and ${clashes.length - 5} more` : '';
+                const overwrite = confirm(
+                    `${clashes.length} file(s) already exist:\n${names}${more}\n\nOK = overwrite them\nCancel = keep both (upload as a renamed copy)`
+                );
+                conflict = overwrite ? 'overwrite' : 'rename';
             }
+
+            uploading = true;
+            queueEl.innerHTML = '';
+            let ok = 0;
+            for (const file of files) {
+                const row = document.createElement('div');
+                row.className = 'upload-row';
+                row.innerHTML = `
+                    <div class="upload-row-head">
+                        <span class="upload-row-name">${SS.escapeHtml(file.name)} <span class="muted">(${SS.formatSize(file.size)})</span></span>
+                        <span class="upload-row-state">Waiting…</span>
+                    </div>
+                    <div class="progress"><span></span></div>`;
+                queueEl.appendChild(row);
+                const state = row.querySelector('.upload-row-state');
+                const bar = row.querySelector('.progress > span');
+
+                if (maxUploadBytes && file.size > maxUploadBytes) {
+                    row.classList.add('failed');
+                    state.textContent = `Too large (max ${SS.formatSize(maxUploadBytes)})`;
+                    continue;
+                }
+                try {
+                    await SS.uploadFile(file, {
+                        conflict,
+                        onProgress: (p) => {
+                            bar.style.width = `${(p * 100).toFixed(1)}%`;
+                            state.textContent = `${Math.round(p * 100)}%`;
+                        },
+                    });
+                    bar.style.width = '100%';
+                    row.classList.add('done');
+                    state.textContent = 'Done';
+                    ok++;
+                } catch (err) {
+                    console.error(err);
+                    bar.style.width = '100%';
+                    row.classList.add('failed');
+                    state.textContent = err.message || 'Failed';
+                }
+            }
+            uploading = false;
+            const failed = files.length - ok;
+            if (ok) SS.toast(`Uploaded ${ok} file${ok === 1 ? '' : 's'}`, 'success');
+            if (failed) SS.toast(`${failed} upload${failed === 1 ? '' : 's'} failed`, 'error');
+            else setTimeout(() => { if (!uploading) queueEl.innerHTML = ''; }, 2500);
+            loadFiles();
+        }
+
+        window.addEventListener('beforeunload', (e) => {
+            if (uploading) { e.preventDefault(); e.returnValue = ''; }
         });
 
-        fileInput.addEventListener('change', updateFileDisplay);
+        // ---- New markdown ----
+        document.getElementById('new-md-form').addEventListener('submit', (e) => {
+            e.preventDefault();
+            let name = document.getElementById('new-md-name').value.trim();
+            if (name && !/\.(md|markdown)$/i.test(name)) name += '.md';
+            window.location.href = name ? `/md.html?file=${encodeURIComponent(name)}` : '/md.html';
+        });
 
-        function updateFileDisplay() {
-            if (fileInput.files.length > 0) {
-                selectedFileDisplay.style.display = 'block';
-                selectedFileDisplay.textContent = `Selected: ${fileInput.files[0].name}`;
+        // ---- File list ----
+        function updateBulkBar(visible) {
+            bulkBar.hidden = !allFiles.length;
+            selectedCount.textContent = selected.size ? `${selected.size} selected` : '';
+            bulkDeleteBtn.disabled = !selected.size;
+            if (visible) {
+                const shown = visible.filter((f) => selected.has(f.name)).length;
+                selectAll.checked = visible.length > 0 && shown === visible.length;
+                selectAll.indeterminate = shown > 0 && shown < visible.length;
             }
         }
 
-        uploadForm.addEventListener('submit', async (e) => {
-            e.preventDefault();
-            if (!fileInput.files.length) return;
+        const visibleFiles = () => SS.applyView(allFiles, { query: searchInput.value, sort: sortSelect.value });
 
-            const formData = new FormData(uploadForm);
-            const submitBtn = uploadForm.querySelector('button');
-            const originalText = submitBtn.textContent;
-            
-            submitBtn.disabled = true;
-            submitBtn.textContent = 'Uploading...';
-
-            try {
-                const res = await fetch('/upload', {
-                    method: 'POST',
-                    body: formData
-                });
-
-                if (res.ok) {
-                    const data = await res.json();
-                    window.location.reload();
-                } else {
-                    alert('Upload failed');
-                }
-            } catch (err) {
-                console.error(err);
-                alert('Error uploading file');
-            } finally {
-                submitBtn.disabled = false;
-                submitBtn.textContent = originalText;
-            }
-        });
-
-        // File List Logic
-        async function loadFiles() {
-            const listContainer = document.getElementById('file-list');
-            try {
-                const response = await fetch('/files');
-                const files = await response.json();
-
-                if (files.length === 0) {
-                    listContainer.innerHTML = '<div class="empty-state">No files uploaded yet</div>';
-                    return;
-                }
-
-                listContainer.innerHTML = files.map(file => `
-                    <div class="file-item">
-                        <a href="/data/${file}" class="file-name" target="_blank">
-                            <svg class="file-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-                                <polyline points="14 2 14 8 20 8"></polyline>
-                            </svg>
-                            ${file}
-                        </a>
-                        <button onclick="deleteFile('${file}')" class="btn btn-danger" style="padding: 0.4rem 0.8rem; font-size: 0.9rem;">
+        function renderList() {
+            const files = visibleFiles();
+            if (!allFiles.length) {
+                listContainer.innerHTML = '<div class="empty-state">No files uploaded yet</div>';
+            } else if (!files.length) {
+                listContainer.innerHTML = '<div class="empty-state">No files match your search</div>';
+            } else {
+                listContainer.innerHTML = files.map((file) => {
+                    const enc = encodeURIComponent(file.name);
+                    const actions = `
+                        ${SS.isMarkdown(file.name) ? `<a href="/md.html?file=${enc}" class="btn btn-ghost btn-sm">Edit</a>` : ''}
+                        <button type="button" data-action="copy" class="btn btn-ghost btn-sm">Copy link</button>
+                        <a href="/file.html?file=${enc}" class="btn btn-ghost btn-sm">Share</a>
+                        <button type="button" data-action="rename" class="btn btn-ghost btn-sm">Rename</button>
+                        <button type="button" data-action="delete" class="btn btn-danger btn-sm">
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                 <polyline points="3 6 5 6 21 6"></polyline>
                                 <path d="M19 6v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
                             </svg>
                             Delete
-                        </button>
-                    </div>
-                `).join('');
+                        </button>`;
+                    return SS.fileRow(file, actions, { selectable: true });
+                }).join('');
+                listContainer.querySelectorAll('.file-item').forEach((row) => {
+                    row.querySelector('.file-name').target = '_blank';
+                    row.querySelector('.file-check').checked = selected.has(row.dataset.name);
+                });
+            }
+            updateBulkBar(files);
+        }
+
+        async function loadFiles() {
+            try {
+                const response = await fetch('/api/files', { cache: 'no-store' });
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                const data = await response.json();
+                allFiles = data.files;
+                maxUploadBytes = data.maxUploadBytes;
+                const names = new Set(allFiles.map((f) => f.name));
+                for (const name of [...selected]) if (!names.has(name)) selected.delete(name);
+
+                const parts = [`${data.count} file${data.count === 1 ? '' : 's'}`, `${SS.formatSize(data.totalSize)} used`];
+                if (data.disk) parts.push(`${SS.formatSize(data.disk.free)} free on disk`);
+                if (maxUploadBytes) parts.push(`max ${SS.formatSize(maxUploadBytes)} per file`);
+                summary.textContent = parts.join(' · ');
+                renderList();
             } catch (err) {
                 console.error('Error loading files:', err);
+                listContainer.innerHTML = '<div class="empty-state" style="color: #ef4444;">Failed to load files.</div>';
             }
         }
 
-        window.deleteFile = async (filename) => {
-            if (!confirm(`Are you sure you want to delete ${filename}?`)) return;
-
-            try {
-                const res = await fetch(`/file/${filename}`, { method: 'DELETE' });
-                if (res.ok) {
-                    loadFiles();
-                } else {
-                    alert('Failed to delete file');
+        async function deleteNames(names) {
+            let failed = 0;
+            for (const name of names) {
+                try {
+                    const res = await SS.api(`/file/${encodeURIComponent(name)}`, { method: 'DELETE' });
+                    if (res.status === 401) { failed = names.length; break; }
+                    if (!res.ok && res.status !== 404) failed++;
+                    else selected.delete(name);
+                } catch (err) {
+                    console.error(err);
+                    failed++;
                 }
-            } catch (err) {
-                console.error(err);
-                alert('Error deleting file');
             }
-        };
+            if (failed) SS.toast(`Failed to delete ${failed} file${failed === 1 ? '' : 's'}`, 'error');
+            else SS.toast(names.length === 1 ? `Deleted ${names[0]}` : `Deleted ${names.length} files`, 'success');
+            loadFiles();
+        }
 
-        document.addEventListener('DOMContentLoaded', loadFiles);
+        async function renameFile(name) {
+            const next = (prompt('New file name:', name) || '').trim();
+            if (!next || next === name) return;
+            try {
+                const res = await SS.api(`/file/${encodeURIComponent(name)}`, {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name: next }),
+                });
+                if (!res.ok) throw new Error(await SS.apiError(res));
+                selected.delete(name);
+                SS.toast('Renamed', 'success');
+                loadFiles();
+            } catch (err) {
+                SS.toast(err.message || 'Rename failed', 'error');
+            }
+        }
+
+        listContainer.addEventListener('click', (e) => {
+            const row = e.target.closest('.file-item');
+            if (!row) return;
+            const name = row.dataset.name;
+            const action = e.target.closest('[data-action]')?.dataset.action;
+            if (action === 'delete') {
+                if (confirm(`Are you sure you want to delete ${name}?`)) deleteNames([name]);
+            } else if (action === 'rename') {
+                renameFile(name);
+            } else if (action === 'copy') {
+                SS.copyText(new URL(SS.dataUrl(name), location.origin).href);
+            }
+        });
+
+        listContainer.addEventListener('change', (e) => {
+            if (!e.target.classList.contains('file-check')) return;
+            const name = e.target.closest('.file-item').dataset.name;
+            if (e.target.checked) selected.add(name); else selected.delete(name);
+            updateBulkBar(visibleFiles());
+        });
+
+        selectAll.addEventListener('change', () => {
+            for (const f of visibleFiles()) {
+                if (selectAll.checked) selected.add(f.name); else selected.delete(f.name);
+            }
+            renderList();
+        });
+
+        bulkDeleteBtn.addEventListener('click', () => {
+            const names = [...selected];
+            if (names.length && confirm(`Delete ${names.length} selected file(s)? This cannot be undone.`)) {
+                deleteNames(names);
+            }
+        });
+
+        searchInput.addEventListener('input', renderList);
+        sortSelect.addEventListener('change', () => {
+            SS.setPref('ss-sort', sortSelect.value);
+            renderList();
+        });
+
+        // ---- Session ----
+        fetch('/api/session').then((r) => r.json()).then((s) => {
+            if (!s.authRequired) return;
+            logoutBtn.hidden = false;
+            if (!s.authed) SS.login();
+        }).catch(() => {});
+        logoutBtn.addEventListener('click', async () => {
+            await fetch('/api/logout', { method: 'POST' });
+            SS.toast('Logged out');
+        });
+
+        loadFiles();
     </script>
 </body>
 </html>
