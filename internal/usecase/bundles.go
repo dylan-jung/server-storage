@@ -142,7 +142,7 @@ func (b *Bundles) Freeze(ctx context.Context, p domain.Principal, in NewBundle) 
 
 	now := b.Clock.Now()
 	bundle := domain.Bundle{
-		ID: b.Secrets.NewToken(), Title: title, Path: strings.Join(in.Path, "/"), Digest: digest,
+		ID: b.Secrets.NewToken(), Title: title, Path: strings.Join(in.Path, "/"), Digest: digest, Node: id,
 		Files: len(files), Bytes: total, CreatedAt: now,
 	}
 	if bundle.Manifest, err = buildManifest(given, bundle, in.Path, files); err != nil {
@@ -154,6 +154,9 @@ func (b *Bundles) Freeze(ctx context.Context, p domain.Principal, in NewBundle) 
 				return same, false, nil
 			}
 		}
+		return domain.Bundle{}, false, err
+	}
+	if err := b.Library.sealInSpace(ctx, id); err != nil {
 		return domain.Bundle{}, false, err
 	}
 	return bundle, true, nil

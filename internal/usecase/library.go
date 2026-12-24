@@ -18,6 +18,8 @@ import (
 
 // Library is everything that can be done with the file tree.
 type Library struct {
+	// Spaces, when set, gives connected services limits of their own.
+	Spaces port.SpaceRepository
 	// Refs, when set, protects blobs that bundles still hold.
 	Refs    port.BlobRefs
 	Nodes   port.NodeRepository
@@ -177,6 +179,54 @@ func (l *Library) Resolve(ctx context.Context, p domain.Principal, start domain.
 	return at, nil
 }
 
+// spaceOf finds the service space a node lies in, given the node's chain.
+func (l *Library) spaceOf(ctx context.Context, chain []domain.Node) (domain.Space, bool) {
+	if l.Spaces == nil {
+		return domain.Space{}, false
+	}
+	spaces, err := l.Spaces.List(ctx)
+	if err != nil {
+		return domain.Space{}, false
+	}
+	for _, n := range chain {
+		for _, s := range spaces {
+			if s.Root == n.ID {
+				return s, true
+			}
+		}
+	}
+	return domain.Space{}, false
+}
+
+// spaceUsed is the size of everything in a space, the trash included.
+func (l *Library) spaceUsed(ctx context.Context, s domain.Space) (int64, error) {
+	nodes, err := l.Nodes.Subtree(ctx, s.Root)
+	if err != nil {
+		return 0, err
+	}
+	var total int64
+	for _, n := range nodes {
+		total += n.Size
+	}
+	return total, nil
+}
+
+// sealInSpace seals a node that was just frozen if it lies in a service
+// space: there the folder and its artifact must stay the same thing.
+func (l *Library) sealInSpace(ctx context.Context, id domain.NodeID) error {
+	chain, err := l.Nodes.Chain(ctx, id)
+	if err != nil {
+		return err
+	}
+	if _, ok := l.spaceOf(ctx, chain); !ok || domain.Sealed(chain) {
+		return nil
+	}
+	now := l.Clock.Now()
+	n := chain[0]
+	n.SealedAt = &now
+	return l.Nodes.Update(ctx, n)
+}
+
 // dropBlob deletes content the library no longer points at, unless a bundle
 // still holds it. When in doubt the blob stays.
 func (l *Library) dropBlob(ctx context.Context, key string) {
@@ -305,7 +355,8 @@ func (l *Library) Upload(ctx context.Context, p domain.Principal, in UploadInput
 	if err != nil {
 		return domain.Node{}, err
 	}
-	if _, err := l.liveFolder(ctx, in.Parent); err != nil {
+	parentChain, err := l.liveFolder(ctx, in.Parent)
+	if err != nil {
 		return domain.Node{}, err
 	}
 
@@ -357,6 +408,19 @@ func (l *Library) Upload(ctx context.Context, p domain.Principal, in UploadInput
 		}
 		room = max(l.QuotaBytes-used, 0)
 	}
+	limitName := "storage"
+	if space, ok := l.spaceOf(ctx, parentChain); ok && space.QuotaBytes > 0 {
+		used, err := l.spaceUsed(ctx, space)
+		if err != nil {
+			return domain.Node{}, err
+		}
+		if replace {
+			used -= existing.Size
+		}
+		if left := max(space.QuotaBytes-used, 0); room < 0 || left < room {
+			room, limitName = left, space.Name
+		}
+	}
 	limit := l.MaxUploadBytes
 	if room >= 0 && (limit == 0 || room < limit) {
 		limit = room
@@ -375,8 +439,8 @@ func (l *Library) Upload(ctx context.Context, p domain.Principal, in UploadInput
 	}
 	if room >= 0 && size > room {
 		_ = l.Blobs.Delete(cleanupCtx, key)
-		return domain.Node{}, fmt.Errorf("%w: %s left of %s; emptying the trash frees space",
-			domain.ErrQuotaExceeded, humanSize(room), humanSize(l.QuotaBytes))
+		return domain.Node{}, fmt.Errorf("%w: %s left in %s; emptying the trash frees space",
+			domain.ErrQuotaExceeded, humanSize(room), limitName)
 	}
 	if l.MaxUploadBytes > 0 && size > l.MaxUploadBytes {
 		_ = l.Blobs.Delete(cleanupCtx, key)

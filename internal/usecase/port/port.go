@@ -112,6 +112,8 @@ type BundleRepository interface {
 	// ByDigest finds the live bundle with this digest.
 	ByDigest(ctx context.Context, digest string) (domain.Bundle, error)
 	File(ctx context.Context, id, path string) (domain.BundleFile, error)
+	// ByNodes returns the live bundles frozen from any of these nodes.
+	ByNodes(ctx context.Context, nodes []domain.NodeID) ([]domain.Bundle, error)
 	// List returns the live bundles, newest first.
 	List(ctx context.Context) ([]domain.Bundle, error)
 	// Delete marks the bundle deleted, lets go of its files and returns the
@@ -135,4 +137,11 @@ type TicketRepository interface {
 	// Abandoned lists unfinished tickets that expired before the given time.
 	Abandoned(ctx context.Context, before time.Time) ([]domain.UploadTicket, error)
 	Delete(ctx context.Context, id string) error
+}
+
+type SpaceRepository interface {
+	// Insert fails with domain.ErrConflict when the name or folder is taken.
+	Insert(ctx context.Context, s domain.Space) error
+	List(ctx context.Context) ([]domain.Space, error)
+	SetQuota(ctx context.Context, id string, bytes int64) error
 }

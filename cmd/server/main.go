@@ -42,6 +42,7 @@ type app struct {
 	tokens  *usecase.Tokens
 	bundles *usecase.Bundles
 	uploads *usecase.Uploads
+	spaces  *usecase.Spaces
 	close   func()
 }
 
@@ -82,6 +83,7 @@ func compose(ctx context.Context, cfg config.Config) (*app, error) {
 		library: &usecase.Library{
 			Nodes: db.Nodes(), Blobs: blobs, Shares: db.Shares(), Secrets: secrets, Clock: clock,
 			Refs:           db.Bundles(),
+			Spaces:         db.Spaces(),
 			MaxUploadBytes: cfg.MaxUploadBytes,
 			QuotaBytes:     cfg.QuotaBytes,
 		},
@@ -97,6 +99,10 @@ func compose(ctx context.Context, cfg config.Config) (*app, error) {
 		Blobs: blobs, Secrets: secrets, Clock: clock,
 	}
 	a.uploads = &usecase.Uploads{Library: a.library, Bundles: a.bundles, Tickets: db.Tickets(), Secrets: secrets, Clock: clock}
+	a.spaces = &usecase.Spaces{
+		Library: a.library, Spaces: db.Spaces(), Bundles: db.Bundles(), Nodes: db.Nodes(),
+		Tokens: a.tokens, Secrets: secrets, Clock: clock,
+	}
 	return a, nil
 }
 
@@ -105,7 +111,7 @@ func compose(ctx context.Context, cfg config.Config) (*app, error) {
 func (a *app) api(log *slog.Logger) *httpapi.Server {
 	return &httpapi.Server{
 		Auth: a.auth, Library: a.library, Shares: a.shares, Tokens: a.tokens,
-		Bundles: a.bundles, Uploads: a.uploads, Log: log,
+		Bundles: a.bundles, Uploads: a.uploads, Spaces: a.spaces, Log: log,
 	}
 }
 

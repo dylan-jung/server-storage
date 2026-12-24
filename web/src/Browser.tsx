@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent } from 'react';
-import { api, archiveUrl, contentUrl, mainScope, sharePageUrl, upload, ApiError, type Conflict, type Node } from './api';
+import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent } from 'react';
+import { api, archiveUrl, contentUrl, mainScope, sharePageUrl, upload, ApiError, type Artifact, type Conflict, type Node, type Space } from './api';
 import { NotFound } from './App';
 import { MoveDialog, ShareDialog } from './dialogs';
 import { ask, EmptyState, FileIcon, Icon, Link, Menu, MenuButton, navigate, toast, useLoad, type MenuItem } from './ui';
@@ -25,6 +25,9 @@ interface UploadRow {
 
 const folderHref = (id: string) => (id === 'root' ? '/' : `/f/${id}`);
 const hrefOf = (n: Node) => (n.kind === 'folder' ? folderHref(n.id) : `/v/${n.id}`);
+// What a service chose to say about an artifact, short enough for a row.
+const valuesOf = (a: Artifact) =>
+  Object.entries(a.values ?? {}).filter(([, v]) => typeof v === 'number' || typeof v === 'string' || typeof v === 'boolean');
 
 export function Browser({ folderId, onChange }: { folderId: string; onChange: () => void }) {
   const listing = useLoad(() => api.describe(mainScope, folderId), [folderId]);
@@ -39,6 +42,8 @@ export function Browser({ folderId, onChange }: { folderId: string; onChange: ()
   const [sharing, setSharing] = useState<Node | null>(null);
   const [moving, setMoving] = useState<Node[] | null>(null);
   const [peek, setPeek] = useState<string | null>(null);
+  const spaces = useLoad(() => (folderId === 'root' ? api.listSpaces().then((r) => r.spaces) : Promise.resolve([] as Space[])), [folderId]);
+  const [connected, setConnected] = useState<Space | null>(null);
   const busy = useRef(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const dirInput = useRef<HTMLInputElement>(null);
@@ -62,7 +67,9 @@ export function Browser({ folderId, onChange }: { folderId: string; onChange: ()
     return () => clearTimeout(timer);
   }, [q]);
 
-  const children = listing.data?.children ?? [];
+  // A service's space is listed apart from the owner's own files.
+  const spaceRoots = new Set((spaces.data ?? []).map((s) => s.rootId));
+  const children = (listing.data?.children ?? []).filter((n) => !spaceRoots.has(n.id));
   const rows = useMemo(() => {
     if (results) return results;
     const cmp = (a: Node, b: Node) => {
@@ -73,7 +80,7 @@ export function Browser({ folderId, onChange }: { folderId: string; onChange: ()
     };
     // Folders stay on top whatever the order.
     return [...children].sort((a, b) => (a.kind === b.kind ? cmp(a, b) : a.kind === 'folder' ? -1 : 1));
-  }, [children, results, sort]);
+  }, [listing.data, spaces.data, results, sort]);
 
   if (listing.loading && !listing.data) return <p className="page-note muted">Loading…</p>;
   if (!listing.data) {
@@ -87,8 +94,10 @@ export function Browser({ folderId, onChange }: { folderId: string; onChange: ()
     return null;
   }
 
+  const space = listing.data.space;
   const reload = () => {
     listing.reload();
+    spaces.reload();
     onChange();
     if (q) api.search(q).then((r) => setResults(r.results), () => {});
   };
@@ -212,6 +221,39 @@ export function Browser({ folderId, onChange }: { folderId: string; onChange: ()
       toast(errorMessage(err), 'error');
     }
   };
+  const connect = async () => {
+    const name = await ask.prompt({ title: 'Connect a service', label: 'Name of the service (it becomes the name of its space)', confirm: 'Create space' });
+    if (!name) return;
+    try {
+      setConnected(await api.createSpace(name, 0));
+    } catch (err) {
+      toast(errorMessage(err), 'error');
+    }
+    reload();
+  };
+  const setLimit = async (s: Space) => {
+    const answer = await ask.prompt({
+      title: `Space of ${s.name}`, label: 'Limit in MB (0 = no limit of its own)',
+      initial: String(Math.round(s.quotaBytes / 1024 / 1024)), confirm: 'Save',
+    });
+    if (answer === null || answer === undefined) return;
+    const mb = Number(answer);
+    if (!Number.isFinite(mb) || mb < 0) return toast('The limit must be a number of megabytes', 'error');
+    void act('Limit saved', () => api.updateSpace(s.id, mb));
+  };
+  const removeArtifact = async (n: Node) => {
+    const ok = await ask.confirm({
+      title: `Delete "${n.artifact!.title}"?`,
+      message: 'Its address stops working at once, for everyone and every note that points to it. The files go to the trash.',
+      confirm: 'Delete artifact', danger: true,
+    });
+    if (!ok) return;
+    setPeek(null);
+    void act('Artifact deleted', async () => {
+      await api.deleteBundle(n.artifact!.id);
+      await api.trash([n.id]);
+    });
+  };
   const rename = async (n: Node) => {
     const name = await ask.prompt({ title: 'Rename', label: 'New name', initial: n.name, confirm: 'Rename' });
     if (name && name !== n.name) void act('Renamed', () => api.update(n.id, { name }));
@@ -262,18 +304,19 @@ export function Browser({ folderId, onChange }: { folderId: string; onChange: ()
     localStorage.setItem('ss-view', v);
   };
 
-  const folderCount = children.filter((n) => n.kind === 'folder').length;
-  const fileCount = children.length - folderCount;
+  const artifactCount = children.filter((n) => n.artifact).length;
+  const folderCount = children.filter((n) => n.kind === 'folder').length - artifactCount;
+  const fileCount = children.length - folderCount - artifactCount;
   const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
   const summary = children.length === 0
     ? 'Empty'
-    : [folderCount && plural(folderCount, 'folder'), fileCount && plural(fileCount, 'file'),
+    : [artifactCount && plural(artifactCount, 'artifact'), folderCount && plural(folderCount, 'folder'), fileCount && plural(fileCount, 'file'),
         fileCount && formatSize(children.reduce((sum, n) => sum + n.size, 0))].filter(Boolean).join(' · ');
   // On a wide screen a click on a file shows it beside the list; opening it
   // is one more click. Narrow screens have no room and go straight there.
   const peeked = rows.find((n) => n.id === peek) ?? null;
   const peekOr = (e: MouseEvent, n: Node) => {
-    if (n.kind !== 'file' || e.metaKey || e.ctrlKey || e.shiftKey || !window.matchMedia('(min-width: 1000px)').matches) return;
+    if ((n.kind !== 'file' && !n.artifact) || e.metaKey || e.ctrlKey || e.shiftKey || !window.matchMedia('(min-width: 1000px)').matches) return;
     e.preventDefault();
     setPeek(n.id);
   };
@@ -313,7 +356,7 @@ export function Browser({ folderId, onChange }: { folderId: string; onChange: ()
         <div className="bar">
           <nav className="breadcrumb path" aria-label="Folder path">
             {listing.data.path.map((c, i, all) => {
-              const label = c.id === 'root' ? 'My files' : c.name;
+              const label = c.id === 'root' ? 'Files' : c.name;
               return i === all.length - 1 ? (
                 <h1 key={c.id}>{label}{sharedMark(folder)}</h1>
               ) : (
@@ -329,16 +372,18 @@ export function Browser({ folderId, onChange }: { folderId: string; onChange: ()
             <button className={view === 'list' ? 'on' : ''} onClick={() => setViewMode('list')} aria-label="List view"><Icon name="list" /></button>
             <button className={view === 'grid' ? 'on' : ''} onClick={() => setViewMode('grid')} aria-label="Grid view"><Icon name="grid" /></button>
           </div>
-          <MenuButton className="btn" label="Create" items={[
+          {space && <span className="space-note">Filled by {space.name}. Here you look and delete.</span>}
+          {space && <button className="btn" onClick={() => void setLimit(space)}>Space settings</button>}
+          {!space && <MenuButton className="btn" label="Create" items={[
             { label: 'New folder', icon: 'folder', onSelect: () => void newFolder() },
             { label: 'New markdown file', icon: 'edit', onSelect: () => void newMarkdown() },
             { label: 'Upload a folder', icon: 'upload', onSelect: () => dirInput.current?.click() },
           ]}>
             <Icon name="plus" /> New
-          </MenuButton>
-          <button className="btn primary" onClick={() => fileInput.current?.click()}>
+          </MenuButton>}
+          {!space && <button className="btn primary" onClick={() => fileInput.current?.click()}>
             <Icon name="upload" /> Upload
-          </button>
+          </button>}
         </div>
       )}
       <input ref={fileInput} type="file" multiple hidden onChange={(e) => { pick(e.target.files); e.target.value = ''; }} />
@@ -347,6 +392,7 @@ export function Browser({ folderId, onChange }: { folderId: string; onChange: ()
 
       <div className="split">
       <div className="split-main">
+      {folder.id === 'root' && !q && (spaces.data?.length ?? 0) > 0 && <p className="section-label">My files</p>}
       {rows.length === 0 ? (
         q ? (
           <EmptyState icon="search" title="No matches">Nothing in your files has "{q}" in its name.</EmptyState>
@@ -376,17 +422,24 @@ export function Browser({ folderId, onChange }: { folderId: string; onChange: ()
                 <td className="name">
                   <div className="name-cell">
                   <Link to={hrefOf(n)} className="name-link" onClick={(e) => peekOr(e, n)}>
-                    <FileIcon node={n} thumb={contentUrl(mainScope, n.id)} />
+                    {n.artifact ? <span className="artifact-icon"><Icon name="box" size={18} /></span> : <FileIcon node={n} thumb={contentUrl(mainScope, n.id)} />}
                     <span className="name-text">
-                      <span>{n.name}</span>
+                      <span className={n.artifact ? 'artifact-title' : ''}>{n.artifact?.title ?? n.name}</span>
+                      {n.artifact?.description && <span className="sub one-line">{n.artifact.description}</span>}
+                      {n.artifact && (
+                        <span className="artifact-values">
+                          <span className="mono">{n.name}</span>
+                          {valuesOf(n.artifact).slice(0, 3).map(([k, v]) => <span key={k}><b>{String(v)}</b> {k}</span>)}
+                        </span>
+                      )}
                       {n.location !== undefined && <span className="sub">in {n.location === '/' ? 'My files' : n.location}</span>}
                     </span>
                   </Link>
                   {sharedMark(n)}
-                  {n.sealedAt && <span className="sealed-mark" title="Sealed: its content can no longer change">Sealed</span>}
+                  {n.sealedAt && !n.artifact && <span className="sealed-mark" title="Sealed: its content can no longer change">Sealed</span>}
                   </div>
                 </td>
-                <td className="num">{n.kind === 'file' ? formatSize(n.size) : '—'}</td>
+                <td className="num">{n.kind === 'file' ? formatSize(n.size) : n.artifact ? formatSize(n.artifact.bytes) : '—'}</td>
                 <td className="date">{formatDate(n.updatedAt)}</td>
                 <td className="actions">
                   <button className="icon-btn" aria-label={`Actions for ${n.name}`} onClick={(e) => openMenu(e, n, false)}><Icon name="more" /></button>
@@ -411,9 +464,46 @@ export function Browser({ folderId, onChange }: { folderId: string; onChange: ()
         </div>
       )}
 
+      {folder.id === 'root' && !q && (
+        <section className="spaces">
+          <div className="spaces-head">
+            <p className="section-label">Connected services</p>
+            <span className="sub">What a service keeps in its own space. It never mixes with your files.</span>
+            <span className="grow" />
+            <button className="btn small" onClick={() => void connect()}><Icon name="plus" size={15} /> Connect a service</button>
+          </div>
+          {connected?.token && (
+            <div className="space-token">
+              <p><strong>{connected.name}</strong> has a space. Give the service this token; it is shown only now.</p>
+              <div className="space-token-row">
+                <code>{connected.token}</code>
+                <button className="btn small" onClick={() => void copyLink(connected.token!)}><Icon name="copy" size={15} /> Copy</button>
+                <button className="btn small" onClick={() => setConnected(null)}>Done</button>
+              </div>
+              <p className="sub">It reads, freezes and accepts uploads inside "{connected.name}" only.</p>
+            </div>
+          )}
+          {(spaces.data ?? []).map((s) => (
+            <Link key={s.id} to={folderHref(s.rootId)} className="space-row">
+              <span className="space-mark">{s.name.slice(0, 1).toUpperCase()}</span>
+              <span className="name-text">
+                <strong>{s.name}</strong>
+                <span className="sub">{s.artifacts === 1 ? '1 artifact' : `${s.artifacts} artifacts`}</span>
+              </span>
+              <span className="space-use">
+                {formatSize(s.usedBytes)}{s.quotaBytes > 0 && ` / ${formatSize(s.quotaBytes)}`}
+                {s.quotaBytes > 0 && <span className="meter"><span style={{ width: `${Math.min(100, (s.usedBytes / s.quotaBytes) * 100)}%` }} /></span>}
+              </span>
+              <span className="space-date">{s.lastActivity ? formatDate(s.lastActivity) : ''}</span>
+            </Link>
+          ))}
+          {spaces.data?.length === 0 && !connected && <p className="sub spaces-empty">No service is connected yet.</p>}
+        </section>
+      )}
       </div>
-      {peeked && (
-        <Peek node={peeked} onClose={() => setPeek(null)} onShare={() => setSharing(peeked)} />
+      {peeked && (peeked.artifact
+        ? <ArtifactPeek node={peeked} artifact={peeked.artifact} onClose={() => setPeek(null)} onDelete={() => void removeArtifact(peeked)} />
+        : <Peek node={peeked} onClose={() => setPeek(null)} onShare={() => setSharing(peeked)} />
       )}
       </div>
       <p className="foot-line">{q ? `${rows.length} result${rows.length === 1 ? '' : 's'} for "${q}"` : summary}</p>
@@ -479,6 +569,41 @@ async function readEntry(entry: FileSystemEntry, dir: string, out: Pending[]): P
 }
 
 /** The selected file beside the list: what it is, its links, what to do with it. */
+function ArtifactPeek({ node, artifact, onClose, onDelete }: { node: Node; artifact: Artifact; onClose: () => void; onDelete: () => void }) {
+  return (
+    <aside className="peek" aria-label="Selected artifact">
+      <div className="peek-head">
+        <span className="artifact-kind"><Icon name="box" size={16} /> Artifact · never changes</span>
+        <button className="icon-btn" onClick={onClose} aria-label="Close details"><Icon name="x" /></button>
+      </div>
+      <div>
+        <strong className="artifact-peek-title">{artifact.title}</strong>
+        {artifact.description && <p className="artifact-peek-desc">{artifact.description}</p>}
+      </div>
+      <dl className="facts">
+        {valuesOf(artifact).map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd>{String(v)}</dd></Fragment>)}
+        <dt>Files</dt><dd>{artifact.files} · {formatSize(artifact.bytes)}</dd>
+        <dt>Stored</dt><dd>{new Date(artifact.createdAt).toLocaleString()}</dd>
+        <dt>Folder</dt><dd>{node.name}</dd>
+      </dl>
+      <div className="peek-shares">
+        <p className="label">Address</p>
+        <button className="share-chip" onClick={() => void copyLink(artifact.url)} title="Copy address">
+          <span>/a/{artifact.id.slice(0, 14)}…</span>
+          <Icon name="copy" size={14} />
+        </button>
+        <p className="sub">Anyone with this address can read it.</p>
+      </div>
+      <div className="peek-actions">
+        <Link to={`/a/${artifact.id}`} className="btn primary">Open</Link>
+        <Link to={folderHref(node.id)} className="btn">Files</Link>
+        <a className="btn" href={archiveUrl(mainScope, [node.id])}><Icon name="download" /> Download</a>
+      </div>
+      <button className="btn danger" onClick={onDelete}><Icon name="trash" /> Delete artifact</button>
+    </aside>
+  );
+}
+
 function Peek({ node, onClose, onShare }: { node: Node; onClose: () => void; onShare: () => void }) {
   const shares = useLoad(
     () => (node.shares ? api.listShares().then((r) => r.shares.filter((s) => s.nodeId === node.id)) : Promise.resolve([])),

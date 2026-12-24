@@ -79,6 +79,7 @@ const ICONS = {
   back: 'M19 12H5M12 19l-7-7 7-7',
   restore: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5',
   key: 'M15 7a4 4 0 1 1-3.87 5H8v3H5v3H2v-3l7.13-7.13A4 4 0 0 1 15 7zM16.5 8.5h.01',
+  box: 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9',
   eye: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
 } as const;
 export type IconName = keyof typeof ICONS;

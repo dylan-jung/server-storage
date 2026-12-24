@@ -8,8 +8,10 @@ import "time"
 type Bundle struct {
 	ID    string
 	Title string
-	// Path is where the content was frozen from, for the owner's reference.
+	// Path is where the content was frozen from, for the owner's reference;
+	// Node is the file or folder that was there.
 	Path string
+	Node NodeID
 	// Digest identifies the whole content; freezing the same content again
 	// returns the same bundle.
 	Digest    string

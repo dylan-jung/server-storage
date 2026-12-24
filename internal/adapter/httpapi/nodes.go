@@ -9,19 +9,20 @@ import (
 )
 
 type nodeDTO struct {
-	ID          string `json:"id"`
-	ParentID    string `json:"parentId"`
-	Name        string `json:"name"`
-	Kind        string `json:"kind"`
-	Size        int64  `json:"size"`
-	ContentType string `json:"contentType,omitempty"`
-	SHA256      string `json:"sha256,omitempty"`
-	Shares      int    `json:"shares"`
-	Location    string `json:"location,omitempty"`
-	CreatedAt   int64  `json:"createdAt"`
-	UpdatedAt   int64  `json:"updatedAt"`
-	TrashedAt   *int64 `json:"trashedAt,omitempty"`
-	SealedAt    *int64 `json:"sealedAt,omitempty"`
+	ID          string       `json:"id"`
+	ParentID    string       `json:"parentId"`
+	Name        string       `json:"name"`
+	Kind        string       `json:"kind"`
+	Size        int64        `json:"size"`
+	ContentType string       `json:"contentType,omitempty"`
+	SHA256      string       `json:"sha256,omitempty"`
+	Shares      int          `json:"shares"`
+	Location    string       `json:"location,omitempty"`
+	CreatedAt   int64        `json:"createdAt"`
+	UpdatedAt   int64        `json:"updatedAt"`
+	TrashedAt   *int64       `json:"trashedAt,omitempty"`
+	SealedAt    *int64       `json:"sealedAt,omitempty"`
+	Artifact    *artifactDTO `json:"artifact,omitempty"`
 }
 
 func toNode(n domain.Node) nodeDTO {
@@ -91,9 +92,12 @@ func (s *Server) describeNode(w http.ResponseWriter, r *http.Request, p domain.P
 	for i, n := range listing.Path {
 		path[i] = crumb{ID: string(n.ID), Name: n.Name.String()}
 	}
-	out := map[string]any{"node": toEntry(listing.Entry), "path": path}
+	node, children := toEntry(listing.Entry), toEntries(listing.Children)
+	out := map[string]any{"path": path}
+	s.decorate(r, p, listing, &node, children, out)
+	out["node"] = node
 	if listing.Children != nil {
-		out["children"] = toEntries(listing.Children)
+		out["children"] = children
 	}
 	writeJSON(w, http.StatusOK, out)
 }

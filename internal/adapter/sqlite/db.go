@@ -104,6 +104,15 @@ var migrations = []string{
 		expires_at  INTEGER NOT NULL,
 		finished_at INTEGER
 	);`,
+	`CREATE TABLE spaces (
+		id         TEXT PRIMARY KEY,
+		name       TEXT NOT NULL UNIQUE,
+		root       TEXT NOT NULL UNIQUE,
+		quota      INTEGER NOT NULL,
+		created_at INTEGER NOT NULL
+	);
+	ALTER TABLE bundles ADD COLUMN node TEXT NOT NULL DEFAULT '';
+	CREATE INDEX bundles_node ON bundles(node);`,
 }
 
 type DB struct {
@@ -176,6 +185,7 @@ func (d *DB) Shares() *Shares     { return &Shares{db: d.sql} }
 func (d *DB) Tokens() *Tokens     { return &Tokens{db: d.sql} }
 func (d *DB) Bundles() *Bundles   { return &Bundles{db: d.sql} }
 func (d *DB) Tickets() *Tickets   { return &Tickets{db: d.sql} }
+func (d *DB) Spaces() *Spaces     { return &Spaces{db: d.sql} }
 
 // ---- shared helpers ----
 

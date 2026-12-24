@@ -16,6 +16,33 @@ export interface Node {
   createdAt: number;
   updatedAt: number;
   trashedAt?: number;
+  /** Set on a folder a service stored as one whole and froze at an address. */
+  artifact?: Artifact;
+}
+
+export interface Artifact {
+  id: string;
+  url: string;
+  title: string;
+  description?: string;
+  values?: Record<string, unknown>;
+  files: number;
+  bytes: number;
+  createdAt: number;
+}
+
+/** The part of the library one connected service fills. */
+export interface Space {
+  id: string;
+  name: string;
+  rootId: string;
+  quotaBytes: number;
+  usedBytes: number;
+  artifacts: number;
+  lastActivity?: number;
+  createdAt: number;
+  /** The service's credential; present only in the answer to creating it. */
+  token?: string;
 }
 
 export interface Crumb {
@@ -27,6 +54,8 @@ export interface Listing {
   node: Node;
   path: Crumb[];
   children?: Node[];
+  /** The service space this folder lies in, if any. */
+  space?: Space;
 }
 
 export interface Share {
@@ -148,6 +177,9 @@ export const api = {
     request<Share>('POST', '/api/shares', input),
   revokeShare: (token: string) => request<void>('DELETE', `/api/shares/${token}`),
 
+  listSpaces: () => request<{ spaces: Space[] }>('GET', '/api/spaces'),
+  createSpace: (name: string, quotaMB: number) => request<Space>('POST', '/api/spaces', { name, quotaMB }),
+  updateSpace: (id: string, quotaMB: number) => request<void>('PATCH', `/api/spaces/${id}`, { quotaMB }),
   listBundles: () => request<{ bundles: BundleInfo[] }>('GET', '/api/bundles'),
   deleteBundle: (id: string) => request<void>('DELETE', `/api/bundles/${id}`),
   bundleManifest: (id: string) => request<BundleManifest>('GET', `/a/${id}/manifest.json`),

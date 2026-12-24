@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"strings"
 	"time"
 
 	"github.com/dylan-jung/server-storage/internal/domain"
@@ -10,7 +11,7 @@ import (
 
 type Bundles struct{ db *sql.DB }
 
-const bundleCols = "id, title, path, digest, manifest, files, bytes, created_at, deleted_at"
+const bundleCols = "id, title, path, digest, manifest, files, bytes, created_at, deleted_at, node"
 
 func scanBundle(row scanner) (domain.Bundle, error) {
 	var (
@@ -19,7 +20,7 @@ func scanBundle(row scanner) (domain.Bundle, error) {
 		created  int64
 		deleted  sql.NullInt64
 	)
-	err := row.Scan(&b.ID, &b.Title, &b.Path, &b.Digest, &manifest, &b.Files, &b.Bytes, &created, &deleted)
+	err := row.Scan(&b.ID, &b.Title, &b.Path, &b.Digest, &manifest, &b.Files, &b.Bytes, &created, &deleted, &b.Node)
 	if err != nil {
 		return domain.Bundle{}, mapErr(err)
 	}
@@ -33,8 +34,8 @@ func (r *Bundles) Insert(ctx context.Context, b domain.Bundle, files []domain.Bu
 		return err
 	}
 	defer tx.Rollback()
-	_, err = tx.ExecContext(ctx, `INSERT INTO bundles (`+bundleCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		b.ID, b.Title, b.Path, b.Digest, string(b.Manifest), b.Files, b.Bytes, ms(b.CreatedAt), msPtr(b.DeletedAt))
+	_, err = tx.ExecContext(ctx, `INSERT INTO bundles (`+bundleCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		b.ID, b.Title, b.Path, b.Digest, string(b.Manifest), b.Files, b.Bytes, ms(b.CreatedAt), msPtr(b.DeletedAt), b.Node)
 	if err != nil {
 		return mapErr(err)
 	}
@@ -63,6 +64,32 @@ func (r *Bundles) File(ctx context.Context, id, path string) (domain.BundleFile,
 		FROM bundle_files WHERE bundle_id = ? AND path = ?`, id, path).
 		Scan(&f.Path, &f.BlobKey, &f.Size, &f.SHA256, &f.ContentType)
 	return f, mapErr(err)
+}
+
+func (r *Bundles) ByNodes(ctx context.Context, nodes []domain.NodeID) ([]domain.Bundle, error) {
+	if len(nodes) == 0 {
+		return nil, nil
+	}
+	args := make([]any, len(nodes))
+	for i, n := range nodes {
+		args[i] = n
+	}
+	rows, err := r.db.QueryContext(ctx, `SELECT `+bundleCols+` FROM bundles
+		WHERE deleted_at IS NULL AND node IN (?`+strings.Repeat(", ?", len(nodes)-1)+`)
+		ORDER BY created_at`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []domain.Bundle
+	for rows.Next() {
+		b, err := scanBundle(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, b)
+	}
+	return out, rows.Err()
 }
 
 func (r *Bundles) List(ctx context.Context) ([]domain.Bundle, error) {

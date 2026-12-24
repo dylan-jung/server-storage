@@ -24,6 +24,7 @@ type Server struct {
 	Tokens  *usecase.Tokens
 	Bundles *usecase.Bundles
 	Uploads *usecase.Uploads
+	Spaces  *usecase.Spaces
 	// Static is the built web app; nil serves the API only.
 	Static fs.FS
 	Log    *slog.Logger
@@ -91,6 +92,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /s/{token}/raw/{path...}", s.guest(s.shareRaw, true))
 
 	// Bundles: frozen copies, read by anyone who has the address.
+	mux.HandleFunc("GET /api/spaces", s.user(s.listSpaces))
+	mux.HandleFunc("POST /api/spaces", s.user(s.createSpace))
+	mux.HandleFunc("PATCH /api/spaces/{id}", s.user(s.updateSpace))
 	mux.HandleFunc("GET /api/bundles", s.user(s.listBundles))
 	mux.HandleFunc("POST /api/bundles", s.user(s.createBundle))
 	mux.HandleFunc("DELETE /api/bundles/{id}", s.user(s.deleteBundle))

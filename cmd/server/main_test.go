@@ -740,3 +740,77 @@ func TestUploadTickets(t *testing.T) {
 		t.Errorf("finishing nothing = %d", res.StatusCode)
 	}
 }
+
+func TestSpaces(t *testing.T) {
+	admin, bot, _ := start(t)
+	made := admin.json("POST", "/api/spaces", map[string]any{"name": "labbook", "quotaMB": 0.001}, 201)
+	auth := "Bearer " + made["token"].(string)
+	root := made["rootId"].(string)
+	admin.json("POST", "/api/spaces", map[string]any{"name": "labbook"}, 409)
+
+	post := func(url string, in map[string]any, headers ...string) (int, map[string]any) {
+		t.Helper()
+		raw, _ := json.Marshal(in)
+		res, body := bot.do("POST", url, bytes.NewReader(raw), append(headers, "Content-Type", "application/json")...)
+		var out map[string]any
+		_ = json.Unmarshal(body, &out)
+		return res.StatusCode, out
+	}
+	// The service's token works inside its space and nowhere else.
+	if code, _ := post("/api/uploads", map[string]any{"prefix": "elsewhere/x"}, "Authorization", auth); code != 403 {
+		t.Errorf("ticket outside the space = %d", code)
+	}
+	code, ticket := post("/api/uploads", map[string]any{"prefix": "labbook/vision/r1"}, "Authorization", auth)
+	if code != 201 {
+		t.Fatalf("ticket = %d %v", code, ticket)
+	}
+	put := ticket["putUrl"].(string)
+	put = put[strings.Index(put, "/u/"):]
+	if res, body := bot.do("PUT", put+"notes.md", strings.NewReader("hello")); res.StatusCode != 201 {
+		t.Fatalf("put = %d %s", res.StatusCode, body)
+	}
+	// The space has a limit of its own, well below the library's.
+	if res, body := bot.do("PUT", put+"big.bin", strings.NewReader(strings.Repeat("x", 4096))); res.StatusCode != 507 {
+		t.Errorf("over the space limit = %d %s", res.StatusCode, body)
+	}
+	manifest := `{"description":"A first run.","metrics":{"acc":0.63}}`
+	if res, body := bot.do("PUT", put+"manifest.json", strings.NewReader(manifest)); res.StatusCode != 201 {
+		t.Fatalf("manifest = %d %s", res.StatusCode, body)
+	}
+	if code, out := post(put+"finish", map[string]any{"title": "Run one"}); code != 201 {
+		t.Fatalf("finish = %d %v", code, out)
+	}
+
+	spaces := admin.json("GET", "/api/spaces", nil, 200)["spaces"].([]any)
+	if s := spaces[0].(map[string]any); len(spaces) != 1 || s["artifacts"].(float64) != 1 || s["usedBytes"].(float64) == 0 {
+		t.Errorf("spaces = %v", spaces)
+	}
+	// Walking down the space, the frozen folder shows up as an artifact.
+	child := func(parent, name string) map[string]any {
+		t.Helper()
+		for _, c := range admin.json("GET", "/api/nodes/"+parent, nil, 200)["children"].([]any) {
+			if c := c.(map[string]any); c["name"] == name {
+				return c
+			}
+		}
+		t.Fatalf("no %s in %s", name, parent)
+		return nil
+	}
+	run := child(child(root, "vision")["id"].(string), "r1")
+	art, _ := run["artifact"].(map[string]any)
+	if art == nil || art["title"] != "Run one" || art["description"] != "A first run." || run["sealedAt"] == nil {
+		t.Errorf("artifact entry = %v", run)
+	}
+	inside := admin.json("GET", "/api/nodes/"+run["id"].(string), nil, 200)
+	if inside["space"].(map[string]any)["name"] != "labbook" || inside["node"].(map[string]any)["artifact"] == nil {
+		t.Errorf("listing inside = %v", inside)
+	}
+	// Raising the limit lets more in.
+	admin.json("PATCH", "/api/spaces/"+made["id"].(string), map[string]any{"quotaMB": 1}, 204)
+	_, ticket = post("/api/uploads", map[string]any{"prefix": "labbook/vision/r2"}, "Authorization", auth)
+	put = ticket["putUrl"].(string)
+	put = put[strings.Index(put, "/u/"):]
+	if res, body := bot.do("PUT", put+"big.bin", strings.NewReader(strings.Repeat("x", 4096))); res.StatusCode != 201 {
+		t.Errorf("after raising the limit = %d %s", res.StatusCode, body)
+	}
+}
