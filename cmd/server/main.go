@@ -100,6 +100,15 @@ func compose(ctx context.Context, cfg config.Config) (*app, error) {
 	return a, nil
 }
 
+// api wires every use case into the HTTP adapter. The tests serve through
+// this same function, so a use case left out here fails them.
+func (a *app) api(log *slog.Logger) *httpapi.Server {
+	return &httpapi.Server{
+		Auth: a.auth, Library: a.library, Shares: a.shares, Tokens: a.tokens,
+		Bundles: a.bundles, Uploads: a.uploads, Log: log,
+	}
+}
+
 func run(log *slog.Logger) error {
 	cfg, err := config.Load()
 	if err != nil {
@@ -132,10 +141,8 @@ func run(log *slog.Logger) error {
 		go housekeeping(ctx, log, a.library, a.uploads, cfg.TrashRetention)
 	}
 
-	api := &httpapi.Server{
-		Auth: a.auth, Library: a.library, Shares: a.shares, Tokens: a.tokens, Bundles: a.bundles,
-		Static: web.Dist(), Log: log, TrustProxy: cfg.TrustProxy,
-	}
+	api := a.api(log)
+	api.Static, api.TrustProxy = web.Dist(), cfg.TrustProxy
 	if api.Static == nil {
 		log.Warn("web app is not built in; serving the API only")
 	}

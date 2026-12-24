@@ -128,29 +128,9 @@ func (s *Server) fsDelete(w http.ResponseWriter, r *http.Request, p domain.Princ
 
 // requireWritable answers a read-only caller before the path is looked up,
 // so that the reply does not depend on whether the path exists.
-func requireWritable(p domain.Principal) error {
-	switch {
-	case domain.CanWrite(p):
-		return nil
-	case p.Kind == domain.PrincipalAnonymous:
-		return domain.ErrUnauthenticated
-	}
-	return domain.ErrForbidden
-}
+func requireWritable(p domain.Principal) error { return usecase.RequireWrite(p) }
 
 // ---- API tokens ----
-
-func accessName(readOnly, publish, issue bool) string {
-	switch {
-	case !readOnly:
-		return "write"
-	case publish && issue:
-		return "issue"
-	case publish:
-		return "publish"
-	}
-	return "read"
-}
 
 // me tells a caller whether its credential works and what it may do.
 func (s *Server) me(w http.ResponseWriter, r *http.Request, p domain.Principal) {
@@ -163,9 +143,9 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request, p domain.Principal) 
 		via, name = "token", p.Label
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"via": via, "name": name, "access": accessName(p.ReadOnly, p.Publish, p.Issue),
+		"via": via, "name": name, "access": domain.AccessLevel(p.ReadOnly, p.Publish, p.Issue),
 		"canWrite": domain.CanWrite(p), "canPublish": domain.CanPublish(p),
-		"canIssue": domain.CanWrite(p) || p.Issue, "uploadsBelow": p.IssuePrefix,
+		"canIssue": domain.MayIssue(p), "uploadsBelow": p.IssuePrefix,
 	})
 }
 
@@ -184,8 +164,8 @@ type tokenDTO struct {
 	Token string `json:"token,omitempty"`
 }
 
-func toToken(t domain.APIToken, now time.Time) tokenDTO {
-	dto := tokenDTO{ID: t.ID, Name: t.Name, ReadOnly: t.ReadOnly, Access: accessName(t.ReadOnly, t.Publish, t.Issue), UploadsBelow: t.IssuePrefix, CreatedAt: t.CreatedAt.UnixMilli(), Expired: t.Expired(now)}
+func toToken(t domain.APIToken, expired bool) tokenDTO {
+	dto := tokenDTO{ID: t.ID, Name: t.Name, ReadOnly: t.ReadOnly, Access: domain.AccessLevel(t.ReadOnly, t.Publish, t.Issue), UploadsBelow: t.IssuePrefix, CreatedAt: t.CreatedAt.UnixMilli(), Expired: expired}
 	if t.ExpiresAt != nil {
 		dto.ExpiresAt = t.ExpiresAt.UnixMilli()
 	}
@@ -203,7 +183,7 @@ func (s *Server) listTokens(w http.ResponseWriter, r *http.Request, p domain.Pri
 	}
 	out := make([]tokenDTO, len(tokens))
 	for i, t := range tokens {
-		out[i] = toToken(t, time.Now())
+		out[i] = toToken(t, s.Tokens.Expired(t))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"tokens": out})
 }
@@ -220,22 +200,22 @@ func (s *Server) createToken(w http.ResponseWriter, r *http.Request, p domain.Pr
 		return
 	}
 	switch in.Access {
-	case "", "write":
-	case "read", "publish", "issue":
+	case "", domain.AccessWrite:
+	case domain.AccessRead, domain.AccessPublish, domain.AccessIssue:
 		in.ReadOnly = true
 	default:
 		writeError(w, http.StatusBadRequest, "invalid", `access must be "read", "publish", "issue" or "write"`)
 		return
 	}
 	rec, secret, err := s.Tokens.Create(r.Context(), p, usecase.NewToken{
-		Name: in.Name, ReadOnly: in.ReadOnly, Publish: in.Access == "publish" || in.Access == "issue",
-		Issue: in.Access == "issue", IssuePrefix: in.UploadsBelow, TTL: time.Duration(in.ExpiresInDays * 24 * float64(time.Hour)),
+		Name: in.Name, ReadOnly: in.ReadOnly, Publish: in.Access == domain.AccessPublish || in.Access == domain.AccessIssue,
+		Issue: in.Access == domain.AccessIssue, IssuePrefix: in.UploadsBelow, TTL: time.Duration(in.ExpiresInDays * 24 * float64(time.Hour)),
 	})
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	dto := toToken(rec, time.Now())
+	dto := toToken(rec, false)
 	dto.Token = secret
 	writeJSON(w, http.StatusCreated, dto)
 }

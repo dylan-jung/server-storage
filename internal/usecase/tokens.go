@@ -89,6 +89,9 @@ func (t *Tokens) Create(ctx context.Context, p domain.Principal, in NewToken) (d
 	return rec, secret, nil
 }
 
+// Expired reports whether a token has run out, by this use case's clock.
+func (t *Tokens) Expired(rec domain.APIToken) bool { return rec.Expired(t.Clock.Now()) }
+
 func (t *Tokens) List(ctx context.Context, p domain.Principal) ([]domain.APIToken, error) {
 	if err := requireOwner(p); err != nil {
 		return nil, err

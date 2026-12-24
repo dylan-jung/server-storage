@@ -63,6 +63,10 @@ func (l *Library) readableChain(ctx context.Context, p domain.Principal, id doma
 	return chain, nil
 }
 
+// RequireWrite is the error a caller gets for trying to change something it
+// may not, or nil. Adapters use it to refuse early with the same answer.
+func RequireWrite(p domain.Principal) error { return requireWrite(p) }
+
 func requireWrite(p domain.Principal) error {
 	if domain.CanWrite(p) {
 		return nil

@@ -25,6 +25,15 @@ func isStdlib(imp string) bool {
 // import imp.
 func allowed(pkg, imp string) bool {
 	if isStdlib(imp) {
+		// The inner layers decide; they do not talk to networks, databases,
+		// the file system or the process. Those belong to adapters.
+		if pkg == "internal/domain" || strings.HasPrefix(pkg, "internal/usecase") {
+			for _, io := range []string{"net", "database", "os", "html", "embed", "log", "syscall"} {
+				if imp == io || strings.HasPrefix(imp, io+"/") {
+					return false
+				}
+			}
+		}
 		return true
 	}
 	internal := strings.TrimPrefix(imp, module+"/")
@@ -106,7 +115,11 @@ func TestRuleItself(t *testing.T) {
 	}{
 		{"internal/domain", "strings", true},
 		{"internal/domain", module + "/internal/usecase", false},
-		{"internal/domain", "database/sql", true}, // stdlib is not policed here
+		{"internal/domain", "database/sql", false},
+		{"internal/usecase", "net/http", false},
+		{"internal/usecase", "os", false},
+		{"internal/usecase", "io", true},
+		{"internal/adapter/sqlite", "database/sql", true},
 		{"internal/usecase", module + "/internal/domain", true},
 		{"internal/usecase", module + "/internal/adapter/sqlite", false},
 		{"internal/usecase", "gocloud.dev/blob", false},

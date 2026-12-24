@@ -16,7 +16,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dylan-jung/server-storage/internal/adapter/httpapi"
 	"github.com/dylan-jung/server-storage/internal/infra/config"
 )
 
@@ -87,7 +86,7 @@ func start(t *testing.T) (admin, visitor *client, dataDir string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	api := &httpapi.Server{Auth: a.auth, Library: a.library, Shares: a.shares, Tokens: a.tokens, Bundles: a.bundles, Uploads: a.uploads, Log: slog.New(slog.DiscardHandler)}
+	api := a.api(slog.New(slog.DiscardHandler))
 	srv := httptest.NewServer(api.Handler())
 	t.Cleanup(func() { srv.Close(); a.close() })
 

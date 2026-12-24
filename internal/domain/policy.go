@@ -62,7 +62,7 @@ func CanIssue(p Principal, path []string) bool {
 	if CanWrite(p) {
 		return true
 	}
-	if !p.IsAdmin() || !p.Issue {
+	if !MayIssue(p) {
 		return false
 	}
 	var prefix []string
@@ -81,4 +81,31 @@ func CanIssue(p Principal, path []string) bool {
 		}
 	}
 	return true
+}
+
+// Access levels of a caller, from narrowest to widest.
+const (
+	AccessRead    = "read"
+	AccessPublish = "publish"
+	AccessIssue   = "issue"
+	AccessWrite   = "write"
+)
+
+// AccessLevel names what a set of token flags amounts to.
+func AccessLevel(readOnly, publish, issue bool) string {
+	switch {
+	case !readOnly:
+		return AccessWrite
+	case publish && issue:
+		return AccessIssue
+	case publish:
+		return AccessPublish
+	}
+	return AccessRead
+}
+
+// MayIssue reports whether p may hand out upload tickets at all; CanIssue
+// decides for a given path.
+func MayIssue(p Principal) bool {
+	return CanWrite(p) || p.IsAdmin() && p.Issue
 }
