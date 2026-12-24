@@ -7,7 +7,7 @@ import { TrashPage, SharesPage } from './Admin';
 import { TokensPage } from './Tokens';
 import { BundlePage, PublishedPage } from './Bundles';
 import { SharePage } from './SharePage';
-import { AskHost, EmptyState, Icon, Link, Toasts, useLoad, usePath, type IconName } from './ui';
+import { AskHost, EmptyState, Icon, Link, Logo, Toasts, useLoad, usePath, type IconName } from './ui';
 import { errorMessage, formatSize } from './util';
 
 export function App() {
@@ -71,7 +71,7 @@ function AdminApp({ path }: { path: string }) {
   return (
     <div className="app">
       <header className="topbar">
-        <Link to="/" className="brand">cabinet</Link>
+        <Link to="/" className="brand"><Logo />cabinet</Link>
         <nav className="nav">
           {nav('/', 'files', 'files', 'My files')}
           {nav('/shares', 'shares', 'link', 'Shared links')}
@@ -131,9 +131,7 @@ function AuthForm({ mode, onDone }: { mode: 'setup' | 'login'; onDone: () => voi
   return (
     <div className="center-screen">
       <form onSubmit={submit} className="auth-card form">
-        <div className="brand">
-          cabinet
-        </div>
+        <div className="brand"><Logo size={26} />cabinet</div>
         <h1>{mode === 'setup' ? 'Create the admin account' : 'Log in'}</h1>
         {mode === 'setup' && (
           <p className="muted">This is a fresh install. The account you create here is the one that manages all files.</p>

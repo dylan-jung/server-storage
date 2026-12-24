@@ -1,7 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { api, archiveUrl, contentUrl, shareScope, ApiError, type Node, type Scope } from './api';
 import { Preview } from './Preview';
-import { EmptyState, FileIcon, Icon, Link, toast, useLoad } from './ui';
+import { EmptyState, FileIcon, Icon, Link, Logo, toast, useLoad } from './ui';
 import { errorMessage, formatDate, formatSize, kindOf } from './util';
 
 /**
@@ -40,9 +40,7 @@ function Frame({ children, expiresAt }: { children: ReactNode; expiresAt?: numbe
   return (
     <div className="share">
       <header className="share-top">
-        <span className="brand">
-          cabinet
-        </span>
+        <span className="brand"><Logo />cabinet</span>
         <span className="muted small">
           Shared with you{expiresAt ? ` · available until ${new Date(expiresAt).toLocaleString()}` : ''}
         </span>

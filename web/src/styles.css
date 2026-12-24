@@ -173,8 +173,8 @@ input[type='checkbox'] { width: 14px; height: 14px; accent-color: var(--ink); cu
 /* ---- Frame: a bar across the top, one centred column below ---- */
 .app { min-height: 100vh; }
 .topbar { display: flex; align-items: center; gap: 1.25rem; padding: 0.6rem 1.75rem; border-bottom: 1px solid var(--rule); }
-.brand { font-weight: 600; font-size: 0.95rem; letter-spacing: -0.01em; color: var(--ink); text-decoration: none; }
-.brand span { color: var(--accent); }
+.brand { display: inline-flex; align-items: center; gap: 0.45rem; font-weight: 700; font-size: 1rem; letter-spacing: -0.04em; color: var(--ink); text-decoration: none; }
+.brand .logo { color: var(--accent); flex-shrink: 0; }
 .nav { display: flex; gap: 0.25rem; }
 .nav-item {
   display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.4rem 0.65rem;
@@ -508,7 +508,7 @@ kbd { font-family: var(--mono); font-size: 0.7rem; padding: 0 0.3em; border: 1px
 .peek-actions .btn { flex: 1; }
 .grid { border-top: none; padding-top: 0; }
 .share-top { border-bottom: 1px solid var(--rule); max-width: none; padding: 0.75rem 1.75rem; align-items: center; }
-.auth-card .brand { display: block; font-size: 1.05rem; }
+.auth-card .brand { display: flex; font-size: 1.15rem; }
 .empty { border: 1px dashed var(--rule-strong); border-radius: 10px; padding: 4rem 1rem; }
 .toasts { left: 1.5rem; }
 

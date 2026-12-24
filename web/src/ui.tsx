@@ -84,6 +84,15 @@ const ICONS = {
 } as const;
 export type IconName = keyof typeof ICONS;
 
+/** The cabinet mark: a c in one stroke that runs on into its shelf. */
+export function Logo({ size = 22 }: { size?: number }) {
+  return (
+    <svg className="logo" width={size} height={size} viewBox="0 0 32 32" fill="none" aria-hidden="true">
+      <path d="M21.500 9C19.500 5.500 13 5 9.500 9.500C6 14 7.500 20 12.500 21C16.500 21.800 20 19.500 21.500 17C18 21 9 24.500 4.500 25.500C12 25 21 25.500 28 27" stroke="currentColor" strokeWidth="2.9" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
   return (
     <svg className="icon" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
