@@ -89,6 +89,9 @@ func (s *Spaces) NewToken(ctx context.Context, p domain.Principal, spaceID, name
 
 // TokensOf lists the credentials of one space.
 func (s *Spaces) TokensOf(ctx context.Context, p domain.Principal, spaceID string) ([]domain.APIToken, error) {
+	if err := requireOwner(p); err != nil {
+		return nil, err
+	}
 	space, err := s.byID(ctx, spaceID)
 	if err != nil {
 		return nil, err

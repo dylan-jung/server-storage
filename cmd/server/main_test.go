@@ -752,6 +752,9 @@ func TestSpaces(t *testing.T) {
 	if list := admin.json("GET", tokens, nil, 200)["tokens"].([]any); len(list) != 2 {
 		t.Errorf("tokens of the space = %v", list)
 	}
+	if res, _ := bot.do("GET", "/api/spaces/nope/tokens", nil); res.StatusCode != 401 {
+		t.Errorf("tokens of a space without a login = %d", res.StatusCode)
+	}
 	rw := "Bearer " + admin.json("POST", "/api/tokens", map[string]any{"name": "rw"}, 201)["token"].(string)
 	bot.do("PUT", "/api/fs/private/plan.txt", strings.NewReader("mine"), "Authorization", rw)
 	// A token of the space sees the space and nothing else.
