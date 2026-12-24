@@ -465,7 +465,6 @@ export function Browser({ folderId, onChange }: { folderId: string; onChange: ()
           </div>
           {(spaces.data ?? []).map((s) => (
             <Link key={s.id} to={folderHref(s.rootId)} className="space-row">
-              <span className="space-mark">{s.name.slice(0, 1).toUpperCase()}</span>
               <span className="name-text">
                 <strong>{s.name}</strong>
                 <span className="sub">{s.artifacts === 1 ? '1 artifact' : `${s.artifacts} artifacts`}</span>
