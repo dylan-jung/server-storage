@@ -27,6 +27,9 @@ import (
 	"github.com/dylan-jung/cabinet/web"
 )
 
+// version is the released version, set when the image is built.
+var version = "dev"
+
 func main() {
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	if err := run(log); err != nil {
@@ -111,7 +114,7 @@ func compose(ctx context.Context, cfg config.Config) (*app, error) {
 func (a *app) api(log *slog.Logger) *httpapi.Server {
 	return &httpapi.Server{
 		Auth: a.auth, Library: a.library, Shares: a.shares, Tokens: a.tokens,
-		Bundles: a.bundles, Uploads: a.uploads, Spaces: a.spaces, Log: log,
+		Bundles: a.bundles, Uploads: a.uploads, Spaces: a.spaces, Log: log, Version: version,
 	}
 }
 

@@ -28,6 +28,8 @@ type Server struct {
 	// Static is the built web app; nil serves the API only.
 	Static fs.FS
 	Log    *slog.Logger
+	// Version is reported by /healthz, so a deploy can be checked.
+	Version string
 	// TrustProxy makes the server believe X-Forwarded-For / -Proto. Turn it on
 	// only behind a reverse proxy that sets them.
 	TrustProxy bool
@@ -39,7 +41,7 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "version": s.Version})
 	})
 
 	mux.HandleFunc("GET /api/session", s.handleSession)
