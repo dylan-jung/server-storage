@@ -15,6 +15,7 @@ import (
 
 	"github.com/dylan-jung/cabinet/internal/domain"
 	"github.com/dylan-jung/cabinet/internal/usecase"
+	"github.com/dylan-jung/cabinet/internal/usecase/port"
 )
 
 type Server struct {
@@ -22,6 +23,9 @@ type Server struct {
 	Library *usecase.Library
 	Shares  *usecase.Shares
 	Tokens  *usecase.Tokens
+	// SignIn, when set, is where people log in; the password login is off.
+	SignIn  port.SignIn
+	Connect *usecase.Connect
 	Bundles *usecase.Bundles
 	Uploads *usecase.Uploads
 	Spaces  *usecase.Spaces
@@ -48,6 +52,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/setup", s.handleSetup)
 	mux.HandleFunc("POST /api/login", s.handleLogin)
 	mux.HandleFunc("POST /api/logout", s.handleLogout)
+	mux.HandleFunc("GET /auth/login", s.signinStart)
+	mux.HandleFunc("GET /auth/callback", s.signinCallback)
 
 	mux.HandleFunc("GET /api/nodes/{id}", s.user(s.describe))
 	mux.HandleFunc("GET /api/nodes/{id}/content", s.user(s.content))
@@ -68,6 +74,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/fs/{path...}", s.user(s.fsDelete))
 
 	mux.HandleFunc("GET /api/me", s.user(s.me))
+	// Unconfined tokens are master keys; a connection's tokens are made and
+	// listed with its space.
 	mux.HandleFunc("GET /api/tokens", s.user(s.listTokens))
 	mux.HandleFunc("POST /api/tokens", s.user(s.createToken))
 	mux.HandleFunc("DELETE /api/tokens/{id}", s.user(s.revokeToken))
@@ -99,6 +107,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PATCH /api/spaces/{id}", s.user(s.updateSpace))
 	mux.HandleFunc("GET /api/spaces/{id}/tokens", s.user(s.listSpaceTokens))
 	mux.HandleFunc("POST /api/spaces/{id}/tokens", s.user(s.createSpaceToken))
+	// Connecting a service by one approval instead of a carried token.
+	mux.HandleFunc("POST /api/connect/requests", s.connectAsk)
+	mux.HandleFunc("GET /api/connect/requests/{id}", s.user(s.connectShow))
+	mux.HandleFunc("POST /api/connect/requests/{id}/approve", s.user(s.connectApprove))
+	mux.HandleFunc("POST /api/connect/requests/{id}/deny", s.user(s.connectDeny))
+	mux.HandleFunc("POST /api/connect/requests/{id}/token", s.connectClaim)
 	mux.HandleFunc("GET /api/bundles", s.user(s.listBundles))
 	mux.HandleFunc("POST /api/bundles", s.user(s.createBundle))
 	mux.HandleFunc("DELETE /api/bundles/{id}", s.user(s.deleteBundle))
@@ -257,7 +271,7 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.user(func(w http.ResponseWriter, r *http.Request, p domain.Principal) {
-		writeJSON(w, http.StatusOK, map[string]bool{"setupRequired": setup, "admin": p.IsAdmin()})
+		writeJSON(w, http.StatusOK, map[string]bool{"setupRequired": setup, "admin": p.IsAdmin(), "sso": s.SignIn != nil})
 	})(w, r)
 }
 
@@ -301,7 +315,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 		_ = s.Auth.Logout(r.Context(), c.Value)
 	}
 	s.setCookie(w, r, sessionCookie, "", time.Unix(0, 0))
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "redirect": s.signedOutAt(r)})
 }
 
 // ---- static web app ----

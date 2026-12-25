@@ -169,8 +169,35 @@ uploads, writes the manifest, freezes and prints the address; `fetch <address>
 <folder>` downloads and verifies a bundle without a token; `login` saves the
 address and token in `~/.config/cabinet/config.json`.
 
-Separately, `POST /api/fs/<path>?seal` locks a file or folder in the library
-itself against any change (it can then only be deleted whole, from the web UI).
+### Signing in through a sign-in service
+
+By default the owner logs in with a username and password kept here. With
+`SSO_ISSUER` (an OpenID Connect issuer) and `SSO_OWNER_EMAIL` set, people
+log in there instead and the password login is off: `/auth/login?next=<path>`
+sends the browser to the issuer (authorization code with PKCE, public client
+`SSO_CLIENT_ID`, default `cabinet`) and `/auth/callback` checks the ID token
+(ES256) and opens the session. The first sign-in with that verified address
+ties the owner to that account at the issuer; afterwards only that account
+gets in, whatever its address. Master keys and connection tokens are
+unaffected. Register `<origin>/auth/callback` and, for logging out,
+`<origin>/` with the issuer.
+
+### Connecting by approval
+
+A service can be connected without anyone carrying a token:
+
+1. The service asks: `POST /api/connect/requests {"service","space","access","returnUrl"}`
+   (no credential; a few may wait at a time) and gets
+   `{requestId, approveUrl, claimSecret, code, expiresAt, intervalSeconds}`.
+   It shows `code` and sends the person to `approveUrl`. A request lasts ten minutes.
+2. The owner opens `approveUrl`, checks the code, and approves or declines.
+   What the owner chooses (space, limit, access no greater than asked, token
+   expiry) replaces what was asked. With a `returnUrl` (https, or http on
+   localhost) the browser goes back there with `requestId` and `result`.
+3. The service collects: `POST /api/connect/requests/<id>/token {"claimSecret"}`
+   answers `{"pending":true}` until decided, then once
+   `{token, space, access, quotaBytes, expiresAt?}`. Declined is 403; run out
+   or already collected is 410.
 
 `skills/cabinet/` is the same client packaged as an agent skill: copy
 the folder into an agent's skills directory.

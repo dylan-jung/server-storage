@@ -78,6 +78,23 @@ export interface ShareInfo {
 export interface Session {
   setupRequired: boolean;
   admin: boolean;
+  /** People log in at the sign-in service, not with a password kept here. */
+  sso: boolean;
+}
+
+/** A service asking to be connected, as the owner sees it before deciding. */
+export interface ConnectRequest {
+  id: string;
+  service: string;
+  space: string;
+  access: TokenAccess;
+  code: string;
+  from: string;
+  returnHost: string;
+  state: 'pending' | 'approved' | 'denied' | 'claimed';
+  spaceExists: boolean;
+  createdAt: number;
+  expiresAt: number;
 }
 
 export class ApiError extends Error {
@@ -150,7 +167,7 @@ export const api = {
   session: () => request<Session>('GET', '/api/session'),
   setup: (username: string, password: string) => request('POST', '/api/setup', { username, password }),
   login: (username: string, password: string) => request('POST', '/api/login', { username, password }),
-  logout: () => request('POST', '/api/logout'),
+  logout: () => request<{ redirect?: string }>('POST', '/api/logout'),
 
   describe: (scope: Scope, id: string) => request<Listing>('GET', `${scope.api}/nodes/${id}`),
   search: (q: string) => request<{ results: Node[] }>('GET', `/api/search?q=${encodeURIComponent(q)}`),
@@ -181,6 +198,10 @@ export const api = {
   createSpaceToken: (id: string, input: { name: string; access: TokenAccess; expiresInDays: number }) =>
     request<ApiToken>('POST', `/api/spaces/${id}/tokens`, input),
   updateSpace: (id: string, quotaMB: number) => request<void>('PATCH', `/api/spaces/${id}`, { quotaMB }),
+  connectRequest: (id: string) => request<ConnectRequest>('GET', `/api/connect/requests/${id}`),
+  approveConnect: (id: string, input: { space: string; quotaMB: number; access: TokenAccess; expiresInDays: number }) =>
+    request<{ returnUrl: string }>('POST', `/api/connect/requests/${id}/approve`, input),
+  denyConnect: (id: string) => request<{ returnUrl: string }>('POST', `/api/connect/requests/${id}/deny`, {}),
   listBundles: () => request<{ bundles: BundleInfo[] }>('GET', '/api/bundles'),
   deleteBundle: (id: string) => request<void>('DELETE', `/api/bundles/${id}`),
   bundleManifest: (id: string) => request<BundleManifest>('GET', `/a/${id}/manifest.json`),

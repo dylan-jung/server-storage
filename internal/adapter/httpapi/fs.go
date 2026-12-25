@@ -82,25 +82,8 @@ func (s *Server) fsPut(w http.ResponseWriter, r *http.Request, p domain.Principa
 	writeJSON(w, http.StatusCreated, toNode(n))
 }
 
-// fsMkdir makes the folder at the path and any missing parents; with ?seal it
-// instead seals what is at the path.
+// fsMkdir makes the folder at the path and any missing parents.
 func (s *Server) fsMkdir(w http.ResponseWriter, r *http.Request, p domain.Principal) {
-	if r.URL.Query().Has("seal") {
-		if err := requireWritable(p); err != nil {
-			s.fail(w, r, err)
-			return
-		}
-		id, err := s.Library.Resolve(r.Context(), p, domain.RootID, pathNames(r))
-		if err == nil {
-			_, err = s.Library.Seal(r.Context(), p, id)
-		}
-		if err != nil {
-			s.fail(w, r, err)
-			return
-		}
-		s.describeNode(w, r, p, id)
-		return
-	}
 	id, err := s.Library.EnsureFolders(r.Context(), p, domain.RootID, pathNames(r))
 	if err != nil {
 		s.fail(w, r, err)
@@ -128,7 +111,7 @@ func (s *Server) fsDelete(w http.ResponseWriter, r *http.Request, p domain.Princ
 
 // requireWritable answers a read-only caller before the path is looked up,
 // so that the reply does not depend on whether the path exists.
-func requireWritable(p domain.Principal) error { return usecase.RequireWrite(p) }
+func requireWritable(p domain.Principal) error { return usecase.RequireMayWrite(p) }
 
 // ---- API tokens ----
 
@@ -142,12 +125,16 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request, p domain.Principal) 
 	if p.ViaToken {
 		via, name = "token", p.Label
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	out := map[string]any{
 		"via": via, "name": name, "access": domain.AccessLevel(p.ReadOnly, p.Publish, p.Issue),
-		"canWrite": domain.CanWrite(p), "canPublish": domain.CanPublish(p),
+		"canWrite": domain.MayWrite(p), "canPublish": domain.CanPublish(p),
 		"canIssue": domain.MayIssue(p), "uploadsBelow": p.IssuePrefix,
 		"confined": p.Scope != "",
-	})
+	}
+	if p.ExpiresAt != nil {
+		out["expiresAt"] = p.ExpiresAt.UTC().Format(time.RFC3339)
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 type tokenDTO struct {
@@ -182,40 +169,30 @@ func toToken(t domain.APIToken, expired bool) tokenDTO {
 }
 
 func (s *Server) listTokens(w http.ResponseWriter, r *http.Request, p domain.Principal) {
-	tokens, err := s.Tokens.List(r.Context(), p)
+	recs, err := s.Tokens.List(r.Context(), p)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	out := make([]tokenDTO, len(tokens))
-	for i, t := range tokens {
-		out[i] = toToken(t, s.Tokens.Expired(t))
+	out := make([]tokenDTO, 0, len(recs))
+	for _, rec := range recs {
+		out = append(out, toToken(rec, s.Tokens.Expired(rec)))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"tokens": out})
 }
 
+// createToken makes a master key: a token that acts as the owner everywhere.
+// Anything narrower belongs to a connection and is made there.
 func (s *Server) createToken(w http.ResponseWriter, r *http.Request, p domain.Principal) {
 	var in struct {
 		Name          string  `json:"name"`
-		ReadOnly      bool    `json:"readOnly"`
-		Access        string  `json:"access"`
-		UploadsBelow  string  `json:"uploadsBelow"`
 		ExpiresInDays float64 `json:"expiresInDays"`
 	}
 	if !readJSON(w, r, &in) {
 		return
 	}
-	switch in.Access {
-	case "", domain.AccessWrite:
-	case domain.AccessRead, domain.AccessPublish, domain.AccessIssue:
-		in.ReadOnly = true
-	default:
-		writeError(w, http.StatusBadRequest, "invalid", `access must be "read", "publish", "issue" or "write"`)
-		return
-	}
 	rec, secret, err := s.Tokens.Create(r.Context(), p, usecase.NewToken{
-		Name: in.Name, ReadOnly: in.ReadOnly, Publish: in.Access == domain.AccessPublish || in.Access == domain.AccessIssue,
-		Issue: in.Access == domain.AccessIssue, IssuePrefix: in.UploadsBelow, TTL: time.Duration(in.ExpiresInDays * 24 * float64(time.Hour)),
+		Name: in.Name, TTL: time.Duration(in.ExpiresInDays * 24 * float64(time.Hour)),
 	})
 	if err != nil {
 		s.fail(w, r, err)

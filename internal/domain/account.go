@@ -5,11 +5,20 @@ import (
 	"time"
 )
 
+// Identity is who a sign-in service says a person is.
+type Identity struct {
+	Subject  string // the service's own id for the account; never changes
+	Email    string // a verified address, lower case
+	AuthTime time.Time
+}
+
 type User struct {
 	ID           string
 	Username     string
 	PasswordHash string
-	CreatedAt    time.Time
+	// Subject ties the account to one account at the sign-in service.
+	Subject   string
+	CreatedAt time.Time
 }
 
 type SessionKind string

@@ -26,17 +26,82 @@ type Auth struct {
 	Secrets  port.Secrets
 	Clock    port.Clock
 
+	// OwnerEmail, when set, means people sign in through a sign-in service
+	// and the password login is off. Only the account with this verified
+	// address is the owner; once it has signed in, only that same account.
+	OwnerEmail string
+
 	limiter attemptLimiter
+}
+
+// External reports whether signing in happens at a sign-in service.
+func (a *Auth) External() bool { return a.OwnerEmail != "" }
+
+var errPasswordOff = fmt.Errorf("%w: this server signs people in through its sign-in service", domain.ErrForbidden)
+
+// LoginIdentity opens a session for the owner as named by the sign-in
+// service. Anyone else is refused.
+func (a *Auth) LoginIdentity(ctx context.Context, id domain.Identity) (string, time.Time, error) {
+	notOwner := fmt.Errorf("%w: this account is not the owner of this cabinet", domain.ErrForbidden)
+	if !a.External() || id.Subject == "" {
+		return "", time.Time{}, notOwner
+	}
+	now := a.Clock.Now()
+	user, err := a.Users.Owner(ctx)
+	switch {
+	case errors.Is(err, domain.ErrNotFound):
+		// A fresh install: the configured address makes the owner account.
+		if id.Email != strings.ToLower(a.OwnerEmail) {
+			return "", time.Time{}, notOwner
+		}
+		user = domain.User{ID: a.Secrets.NewID(), Username: id.Email, Subject: id.Subject, CreatedAt: now}
+		if err := a.Users.Insert(ctx, user); err != nil {
+			return "", time.Time{}, err
+		}
+	case err != nil:
+		return "", time.Time{}, err
+	case user.Subject == "":
+		// The first sign-in ties the account to the one at the service.
+		if id.Email != strings.ToLower(a.OwnerEmail) {
+			return "", time.Time{}, notOwner
+		}
+		if err := a.Users.SetSubject(ctx, user.ID, id.Subject); err != nil {
+			return "", time.Time{}, err
+		}
+	case user.Subject != id.Subject:
+		// The address alone is not enough afterwards: it may have changed hands.
+		return "", time.Time{}, notOwner
+	}
+	return a.open(ctx, user.ID, now)
+}
+
+func (a *Auth) open(ctx context.Context, userID string, now time.Time) (string, time.Time, error) {
+	_ = a.Sessions.DeleteExpired(ctx, now)
+	token := a.Secrets.NewToken()
+	expires := now.Add(adminSessionTTL)
+	err := a.Sessions.Insert(ctx, domain.Session{
+		TokenHash: a.Secrets.HashToken(token),
+		Kind:      domain.SessionAdmin,
+		Subject:   userID,
+		ExpiresAt: expires,
+	})
+	return token, expires, err
 }
 
 // SetupRequired is true until the first (admin) account exists.
 func (a *Auth) SetupRequired(ctx context.Context) (bool, error) {
+	if a.External() {
+		return false, nil
+	}
 	n, err := a.Users.Count(ctx)
 	return n == 0, err
 }
 
 // Setup creates the admin account. It only works once.
 func (a *Auth) Setup(ctx context.Context, username, password string) error {
+	if a.External() {
+		return errPasswordOff
+	}
 	needed, err := a.SetupRequired(ctx)
 	if err != nil {
 		return err
@@ -101,6 +166,9 @@ func (a *Auth) Provision(ctx context.Context, username, password string) (string
 }
 
 func (a *Auth) Login(ctx context.Context, clientKey, username, password string) (string, time.Time, error) {
+	if a.External() {
+		return "", time.Time{}, errPasswordOff
+	}
 	now := a.Clock.Now()
 	if a.limiter.blocked(clientKey, now) {
 		return "", time.Time{}, domain.ErrRateLimited
@@ -114,16 +182,7 @@ func (a *Auth) Login(ctx context.Context, clientKey, username, password string) 
 	}
 	a.limiter.reset(clientKey)
 
-	_ = a.Sessions.DeleteExpired(ctx, now)
-	token := a.Secrets.NewToken()
-	expires := now.Add(adminSessionTTL)
-	err = a.Sessions.Insert(ctx, domain.Session{
-		TokenHash: a.Secrets.HashToken(token),
-		Kind:      domain.SessionAdmin,
-		Subject:   user.ID,
-		ExpiresAt: expires,
-	})
-	return token, expires, err
+	return a.open(ctx, user.ID, now)
 }
 
 func (a *Auth) Logout(ctx context.Context, token string) error {

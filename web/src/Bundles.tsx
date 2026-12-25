@@ -1,7 +1,6 @@
-import { api, ApiError, type BundleInfo, type BundleManifest } from './api';
-import { copyLink } from './dialogs';
-import { ask, EmptyState, Icon, toast, useLoad } from './ui';
-import { errorMessage, formatSize } from './util';
+import { api, ApiError, type BundleManifest } from './api';
+import { EmptyState, useLoad } from './ui';
+import { formatSize } from './util';
 
 const rawUrl = (id: string, path: string) => `/a/${id}/raw/${path.split('/').map(encodeURIComponent).join('/')}`;
 
@@ -109,66 +108,6 @@ export function BundlePage({ id }: { id: string }) {
             ))}
           </dl>
         </section>
-      )}
-    </div>
-  );
-}
-
-/** The owner's list of everything published. */
-export function PublishedPage({ onChange }: { onChange: () => void }) {
-  const list = useLoad(api.listBundles, []);
-  const items = list.data?.bundles ?? [];
-
-  const remove = async (b: BundleInfo) => {
-    const ok = await ask.confirm({
-      title: `Delete "${b.title}"?`,
-      message: 'Its address stops working for everyone and every note that links to it. This cannot be undone.',
-      confirm: 'Delete',
-      danger: true,
-    });
-    if (!ok) return;
-    try {
-      await api.deleteBundle(b.id);
-      toast('Deleted', 'success');
-    } catch (err) {
-      toast(errorMessage(err), 'error');
-    }
-    list.reload();
-    onChange();
-  };
-
-  return (
-    <div className="page">
-      <header className="page-head"><h1>Published</h1></header>
-      <p className="meta-line muted">Frozen copies of results. Anyone with an address can read it; the content never changes.</p>
-      {list.data && items.length === 0 ? (
-        <EmptyState icon="files" title="Nothing published yet">
-          Run <span className="mono">cabinet.py publish &lt;folder&gt; --to project/experiment/run</span> to freeze a folder of results.
-        </EmptyState>
-      ) : (
-        <table className="files">
-          <thead>
-            <tr><th>Title</th><th className="size">Files</th><th className="size">Size</th><th className="date">Frozen</th><th className="actions wide" /></tr>
-          </thead>
-          <tbody>
-            {items.map((b) => (
-              <tr key={b.id}>
-                <td className="name">
-                  <a className="name-link" href={`/a/${b.id}`} target="_blank" rel="noreferrer">
-                    <span className="name-text"><span>{b.title}</span><span className="sub mono">{b.path}</span></span>
-                  </a>
-                </td>
-                <td className="size">{b.files}</td>
-                <td className="size">{formatSize(b.bytes)}</td>
-                <td className="date">{new Date(b.createdAt).toLocaleDateString()}</td>
-                <td className="actions wide">
-                  <button className="btn small" onClick={() => void copyLink(b.url)}><Icon name="copy" size={15} /> Copy</button>
-                  <button className="icon-btn danger" aria-label="Delete" onClick={() => void remove(b)}><Icon name="trash" /></button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
       )}
     </div>
   );

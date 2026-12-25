@@ -18,8 +18,8 @@ func (r *Users) Count(ctx context.Context) (int, error) {
 
 func (r *Users) Insert(ctx context.Context, u domain.User) error {
 	_, err := r.db.ExecContext(ctx,
-		`INSERT INTO users (id, username, password_hash, created_at) VALUES (?, ?, ?, ?)`,
-		u.ID, u.Username, u.PasswordHash, ms(u.CreatedAt))
+		`INSERT INTO users (id, username, password_hash, subject, created_at) VALUES (?, ?, ?, ?, ?)`,
+		u.ID, u.Username, u.PasswordHash, u.Subject, ms(u.CreatedAt))
 	return mapErr(err)
 }
 
@@ -29,14 +29,31 @@ func (r *Users) ByUsername(ctx context.Context, username string) (domain.User, e
 		created int64
 	)
 	err := r.db.QueryRowContext(ctx,
-		`SELECT id, username, password_hash, created_at FROM users WHERE username = ?`, username).
-		Scan(&u.ID, &u.Username, &u.PasswordHash, &created)
+		`SELECT id, username, password_hash, subject, created_at FROM users WHERE username = ?`, username).
+		Scan(&u.ID, &u.Username, &u.PasswordHash, &u.Subject, &created)
 	u.CreatedAt = fromMs(created)
 	return u, mapErr(err)
 }
 
 func (r *Users) SetPassword(ctx context.Context, id, passwordHash string) error {
 	_, err := r.db.ExecContext(ctx, `UPDATE users SET password_hash = ? WHERE id = ?`, passwordHash, id)
+	return mapErr(err)
+}
+
+func (r *Users) Owner(ctx context.Context) (domain.User, error) {
+	var (
+		u       domain.User
+		created int64
+	)
+	err := r.db.QueryRowContext(ctx,
+		`SELECT id, username, password_hash, subject, created_at FROM users ORDER BY created_at, id LIMIT 1`).
+		Scan(&u.ID, &u.Username, &u.PasswordHash, &u.Subject, &created)
+	u.CreatedAt = fromMs(created)
+	return u, mapErr(err)
+}
+
+func (r *Users) SetSubject(ctx context.Context, id, subject string) error {
+	_, err := r.db.ExecContext(ctx, `UPDATE users SET subject = ? WHERE id = ?`, subject, id)
 	return mapErr(err)
 }
 

@@ -81,8 +81,10 @@ func (s *Spaces) NewToken(ctx context.Context, p domain.Principal, spaceID, name
 		in.Publish = true
 	case domain.AccessIssue:
 		in.Publish, in.Issue = true, true
+	case domain.AccessWrite:
+		in.ReadOnly = false
 	default:
-		return domain.APIToken{}, "", fmt.Errorf(`%w: access must be "read", "publish" or "issue"`, domain.ErrInvalid)
+		return domain.APIToken{}, "", fmt.Errorf(`%w: access must be "read", "publish", "issue" or "write"`, domain.ErrInvalid)
 	}
 	return s.Tokens.Create(ctx, p, in)
 }

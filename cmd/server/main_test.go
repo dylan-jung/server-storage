@@ -16,7 +16,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dylan-jung/cabinet/internal/domain"
 	"github.com/dylan-jung/cabinet/internal/infra/config"
+	"github.com/dylan-jung/cabinet/internal/usecase"
 )
 
 // These tests drive the real wiring (SQLite + local disk) over HTTP.
@@ -78,6 +80,27 @@ func (c *client) upload(folder, name, content string) string {
 	return n.ID
 }
 
+// lastApp is the application behind the server start made last. The tests
+// below use it to mint tokens that are not confined to a space: the product
+// offers none, but they exercise the access levels on their own.
+var lastApp *app
+
+// mint makes an unconfined token of the given access and returns its record
+// and its "Bearer …" header value.
+func mint(t *testing.T, name, access, below string) (domain.APIToken, string) {
+	t.Helper()
+	owner := domain.Principal{Kind: domain.PrincipalAdmin, UserID: "test"}
+	rec, secret, err := lastApp.tokens.Create(context.Background(), owner, usecase.NewToken{
+		Name: name, ReadOnly: access != domain.AccessWrite,
+		Publish: access == domain.AccessPublish || access == domain.AccessIssue,
+		Issue:   access == domain.AccessIssue, IssuePrefix: below,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rec, "Bearer " + secret
+}
+
 func start(t *testing.T) (admin, visitor *client, dataDir string) {
 	dataDir = t.TempDir()
 	a, err := compose(context.Background(), config.Config{
@@ -86,6 +109,7 @@ func start(t *testing.T) (admin, visitor *client, dataDir string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	lastApp = a
 	api := a.api(slog.New(slog.DiscardHandler))
 	srv := httptest.NewServer(api.Handler())
 	t.Cleanup(func() { srv.Close(); a.close() })
@@ -341,14 +365,31 @@ func TestImport(t *testing.T) {
 func TestTokensAndPaths(t *testing.T) {
 	admin, bot, _ := start(t)
 
-	made := admin.json("POST", "/api/tokens", map[string]any{"name": "ci"}, 201)
-	rw := "Bearer " + made["token"].(string)
-	ro := "Bearer " + admin.json("POST", "/api/tokens", map[string]any{"name": "viewer", "readOnly": true}, 201)["token"].(string)
-	if !strings.HasPrefix(made["token"].(string), "cab_") {
-		t.Errorf("token format: %v", made["token"])
+	made, rw := mint(t, "ci", "write", "")
+	_, ro := mint(t, "viewer", "read", "")
+	if !strings.HasPrefix(rw, "Bearer cab_") {
+		t.Errorf("token format: %v", rw)
 	}
-	if list := admin.json("GET", "/api/tokens", nil, 200)["tokens"].([]any); len(list) != 2 || list[0].(map[string]any)["token"] != nil {
+	// A master key acts as the owner, settings included: it connects a
+	// service and makes that connection's tokens. Only master keys themselves
+	// stay with the login.
+	master := "Bearer " + admin.json("POST", "/api/tokens", map[string]any{"name": "agent"}, 201)["token"].(string)
+	if list := admin.json("GET", "/api/tokens", nil, 200)["tokens"].([]any); len(list) != 3 || list[0].(map[string]any)["token"] != nil {
 		t.Errorf("the list must not reveal tokens: %v", list)
+	}
+	res, body := bot.do("POST", "/api/spaces", strings.NewReader(`{"name":"svc"}`), "Content-Type", "application/json", "Authorization", master)
+	if res.StatusCode != 201 {
+		t.Fatalf("a master key connecting a service = %d %s", res.StatusCode, body)
+	}
+	var svc map[string]any
+	json.Unmarshal(body, &svc)
+	if res, body := bot.do("POST", "/api/spaces/"+svc["id"].(string)+"/tokens", strings.NewReader(`{"name":"t","access":"read"}`), "Content-Type", "application/json", "Authorization", master); res.StatusCode != 201 {
+		t.Errorf("a master key making a connection token = %d %s", res.StatusCode, body)
+	}
+	for _, c := range [][2]string{{"GET", "/api/tokens"}, {"POST", "/api/tokens"}, {"DELETE", "/api/tokens/" + made.ID}} {
+		if res, _ := bot.do(c[0], c[1], strings.NewReader(`{"name":"more"}`), "Content-Type", "application/json", "Authorization", master); res.StatusCode != 403 {
+			t.Errorf("a master key managing master keys, %s = %d", c[0], res.StatusCode)
+		}
 	}
 
 	// Upload by path creates the folders on the way.
@@ -374,7 +415,7 @@ func TestTokensAndPaths(t *testing.T) {
 
 	// A folder lists as JSON and downloads as a zip.
 	dir := "/api/fs/" + url.PathEscape("보고서")
-	res, body := bot.do("GET", dir, nil, "Authorization", ro)
+	res, body = bot.do("GET", dir, nil, "Authorization", ro)
 	if res.StatusCode != 200 || !strings.Contains(string(body), `"name":"2026"`) {
 		t.Errorf("folder listing = %d %s", res.StatusCode, body)
 	}
@@ -399,8 +440,6 @@ func TestTokensAndPaths(t *testing.T) {
 		{"DELETE", file, ro, 403},
 		{"DELETE", "/api/fs/does-not-exist", ro, 403},
 		{"POST", "/api/fs/new", ro, 403},
-		{"GET", "/api/tokens", rw, 403},
-		{"POST", "/api/tokens", rw, 403},
 		{"GET", file, "Bearer cab_wrong", 404},
 		{"GET", file, "", 404},
 		{"PUT", "/api/fs/x.txt", "", 401},
@@ -429,17 +468,20 @@ func TestTokensAndPaths(t *testing.T) {
 
 	// Sealing a run: fixed for good, readable from another site through its link.
 	bot.do("PUT", "/api/fs/runs/r1/metrics.json", strings.NewReader(`{"acc":0.9}`), "Authorization", rw)
-	if res, body := bot.do("POST", "/api/fs/runs/r1?seal", nil, "Authorization", rw); res.StatusCode != 200 || !strings.Contains(string(body), `"sealedAt"`) {
-		t.Fatalf("seal = %d %s", res.StatusCode, body)
+	// Nobody asks for a seal any more (freezing an artifact is the only way
+	// in), but what is sealed must still hold.
+	if res, _ := bot.do("POST", "/api/fs/runs/r1?seal", nil, "Authorization", rw); res.StatusCode != 200 {
+		t.Fatalf("?seal is now just a folder request = %d", res.StatusCode)
+	}
+	sealID := domain.NodeID(admin.json("GET", "/api/fs/runs/r1?stat", nil, 200)["node"].(map[string]any)["id"].(string))
+	if _, err := lastApp.library.Seal(context.Background(), domain.Principal{Kind: domain.PrincipalAdmin, UserID: "test"}, sealID); err != nil {
+		t.Fatal(err)
 	}
 	if res, body := bot.do("PUT", "/api/fs/runs/r1/metrics.json", strings.NewReader("{}"), "Authorization", rw); res.StatusCode != 409 || !strings.Contains(string(body), `"sealed"`) {
 		t.Errorf("writing into a sealed run = %d %s", res.StatusCode, body)
 	}
 	if res, _ := bot.do("DELETE", "/api/fs/runs/r1", nil, "Authorization", rw); res.StatusCode != 409 {
 		t.Errorf("a token deleting a sealed run = %d", res.StatusCode)
-	}
-	if res, _ := bot.do("POST", "/api/fs/runs/r1?seal", nil, "Authorization", ro); res.StatusCode != 403 {
-		t.Errorf("read-only seal = %d", res.StatusCode)
 	}
 	runID := admin.json("GET", "/api/fs/runs/r1?stat", nil, 200)["node"].(map[string]any)["id"].(string)
 	link := admin.json("POST", "/api/shares", map[string]any{"nodeId": runID}, 201)["token"].(string)
@@ -455,7 +497,7 @@ func TestTokensAndPaths(t *testing.T) {
 	}
 
 	// A revoked token stops working at once.
-	admin.json("DELETE", "/api/tokens/"+made["id"].(string), nil, 204)
+	admin.json("DELETE", "/api/tokens/"+made.ID, nil, 204)
 	if res, _ := bot.do("GET", dir, nil, "Authorization", rw); res.StatusCode != 404 {
 		t.Errorf("revoked token = %d", res.StatusCode)
 	}
@@ -463,8 +505,8 @@ func TestTokensAndPaths(t *testing.T) {
 
 func TestBundles(t *testing.T) {
 	admin, bot, _ := start(t)
-	rw := "Bearer " + admin.json("POST", "/api/tokens", map[string]any{"name": "agent"}, 201)["token"].(string)
-	ro := "Bearer " + admin.json("POST", "/api/tokens", map[string]any{"name": "viewer", "readOnly": true}, 201)["token"].(string)
+	_, rw := mint(t, "agent", "write", "")
+	_, ro := mint(t, "viewer", "read", "")
 	put := func(path, content string) {
 		t.Helper()
 		if res, body := bot.do("PUT", "/api/fs/"+path, strings.NewReader(content), "Authorization", rw); res.StatusCode != 201 {
@@ -487,7 +529,7 @@ func TestBundles(t *testing.T) {
 		"files":[{"path":"figures/acc.png","title":"Accuracy","kind":"figure","note":"kept"}],
 		"external":[{"title":"checkpoint","target":"s3://x/y"}], "id":"forged", "schema":"other"}`)
 
-	pub := "Bearer " + admin.json("POST", "/api/tokens", map[string]any{"name": "labbook", "access": "publish"}, 201)["token"].(string)
+	_, pub := mint(t, "labbook", "publish", "")
 	if res, body := bot.do("GET", "/api/me", nil, "Authorization", pub); res.StatusCode != 200 ||
 		!strings.Contains(string(body), `"access":"publish"`) || !strings.Contains(string(body), `"name":"labbook"`) || !strings.Contains(string(body), `"canWrite":false`) {
 		t.Errorf("me = %d %s", res.StatusCode, body)
@@ -639,9 +681,15 @@ func TestBundles(t *testing.T) {
 }
 
 func TestUploadTickets(t *testing.T) {
-	admin, bot, _ := start(t)
+	_, bot, _ := start(t)
 	tok := func(in map[string]any) string {
-		return "Bearer " + admin.json("POST", "/api/tokens", in, 201)["token"].(string)
+		access, _ := in["access"].(string)
+		if access == "" {
+			access = "write"
+		}
+		below, _ := in["uploadsBelow"].(string)
+		_, bearer := mint(t, in["name"].(string), access, below)
+		return bearer
 	}
 	issuer := tok(map[string]any{"name": "labbook", "access": "issue", "uploadsBelow": "labbook"})
 	pub := tok(map[string]any{"name": "pub", "access": "publish"})
@@ -748,18 +796,15 @@ func TestSpaces(t *testing.T) {
 	// One service, several tokens, each with rights of its own.
 	auth := "Bearer " + admin.json("POST", tokens, map[string]any{"name": "server", "access": "issue"}, 201)["token"].(string)
 	reader := "Bearer " + admin.json("POST", tokens, map[string]any{"name": "viewer", "access": "read", "expiresInDays": 7}, 201)["token"].(string)
-	admin.json("POST", tokens, map[string]any{"name": "x", "access": "write"}, 400)
-	if list := admin.json("GET", tokens, nil, 200)["tokens"].([]any); len(list) != 2 {
+	writer := "Bearer " + admin.json("POST", tokens, map[string]any{"name": "agent", "access": "write"}, 201)["token"].(string)
+	admin.json("POST", tokens, map[string]any{"name": "x", "access": "everything"}, 400)
+	if list := admin.json("GET", tokens, nil, 200)["tokens"].([]any); len(list) != 3 || list[0].(map[string]any)["space"] != "labbook" {
 		t.Errorf("tokens of the space = %v", list)
 	}
 	if res, _ := bot.do("GET", "/api/spaces/nope/tokens", nil); res.StatusCode != 401 {
 		t.Errorf("tokens of a space without a login = %d", res.StatusCode)
 	}
-	rw := "Bearer " + admin.json("POST", "/api/tokens", map[string]any{"name": "rw"}, 201)["token"].(string)
-	// The owner's own tokens and a service's tokens are listed apart.
-	if own := admin.json("GET", "/api/tokens", nil, 200)["tokens"].([]any); len(own) != 1 || own[0].(map[string]any)["name"] != "rw" {
-		t.Errorf("the owner's tokens = %v", own)
-	}
+	_, rw := mint(t, "rw", "write", "")
 	bot.do("PUT", "/api/fs/private/plan.txt", strings.NewReader("mine"), "Authorization", rw)
 	// A token of the space sees the space and nothing else.
 	for _, tok := range []string{auth, reader} {
@@ -786,6 +831,33 @@ func TestSpaces(t *testing.T) {
 		_ = json.Unmarshal(body, &out)
 		return res.StatusCode, out
 	}
+	// A write token of the space writes inside it, and only inside it.
+	steps := []struct {
+		what, method, path string
+		want               int
+	}{
+		{"writing inside", "PUT", "/api/fs/labbook/notes/a.txt", 201},
+		{"writing outside", "PUT", "/api/fs/private/b.txt", 404},
+		{"making a folder at the top", "POST", "/api/fs/elsewhere", 404},
+		{"deleting outside", "DELETE", "/api/fs/private/plan.txt", 404},
+		{"deleting the space itself", "DELETE", "/api/fs/labbook", 403},
+		{"deleting inside", "DELETE", "/api/fs/labbook/notes/a.txt", 204},
+		{"the trash", "GET", "/api/trash", 403},
+		{"usage of the library", "GET", "/api/usage", 403},
+	}
+	for _, c := range steps {
+		res, body := bot.do(c.method, c.path, strings.NewReader("x"), "Authorization", writer)
+		if res.StatusCode != c.want {
+			t.Errorf("space write token, %s = %d %s, want %d", c.what, res.StatusCode, body, c.want)
+		}
+	}
+	if res, body := bot.do("GET", "/api/fs/private/plan.txt", nil, "Authorization", rw); res.StatusCode != 200 || string(body) != "mine" {
+		t.Errorf("the file outside the space was touched: %d %s", res.StatusCode, body)
+	}
+	if res, body := bot.do("GET", "/api/me", nil, "Authorization", writer); !strings.Contains(string(body), `"access":"write"`) || !strings.Contains(string(body), `"confined":true`) {
+		t.Errorf("me for the space write token = %d %s", res.StatusCode, body)
+	}
+
 	// The service's token works inside its space and nowhere else.
 	if code, _ := post("/api/uploads", map[string]any{"prefix": "elsewhere/x"}, "Authorization", auth); code != 403 {
 		t.Errorf("ticket outside the space = %d", code)
@@ -848,5 +920,112 @@ func TestSpaces(t *testing.T) {
 	put = put[strings.Index(put, "/u/"):]
 	if res, body := bot.do("PUT", put+"big.bin", strings.NewReader(strings.Repeat("x", 4096))); res.StatusCode != 201 {
 		t.Errorf("after raising the limit = %d %s", res.StatusCode, body)
+	}
+}
+
+// A service is connected by one approval: it asks, the owner decides, and it
+// collects its token once. No person carries the token.
+func TestConnectByApproval(t *testing.T) {
+	admin, svc, _ := start(t)
+	post := func(c *client, path, body string, auth ...string) (int, map[string]any) {
+		res, raw := c.do("POST", path, strings.NewReader(body), append([]string{"Content-Type", "application/json"}, auth...)...)
+		out := map[string]any{}
+		json.Unmarshal(raw, &out)
+		return res.StatusCode, out
+	}
+	ask := func(body string) map[string]any {
+		status, out := post(svc, "/api/connect/requests", body)
+		if status != 201 {
+			t.Fatalf("asking = %d %v", status, out)
+		}
+		return out
+	}
+	claim := func(req map[string]any) (int, map[string]any) {
+		return post(svc, "/api/connect/requests/"+req["requestId"].(string)+"/token", `{"claimSecret":"`+req["claimSecret"].(string)+`"}`)
+	}
+
+	req := ask(`{"service":"labbook","space":"labbook","access":"issue","returnUrl":"https://labbook.example/settings?tab=storage"}`)
+	id := req["requestId"].(string)
+	if !strings.HasSuffix(req["approveUrl"].(string), "/connect/"+id) || len(req["code"].(string)) != 9 || req["intervalSeconds"] != float64(2) {
+		t.Errorf("request = %v", req)
+	}
+	if status, out := claim(req); status != 200 || out["pending"] != true {
+		t.Errorf("claim before approval = %d %v", status, out)
+	}
+	if status, _ := post(svc, "/api/connect/requests/"+id+"/token", `{"claimSecret":"wrong"}`); status != 404 {
+		t.Errorf("claim with a wrong secret = %d", status)
+	}
+	// Only the owner sees and decides.
+	if res, _ := svc.do("GET", "/api/connect/requests/"+id, nil); res.StatusCode != 401 {
+		t.Errorf("a stranger reading the request = %d", res.StatusCode)
+	}
+	if status, _ := post(svc, "/api/connect/requests/"+id+"/approve", `{}`); status != 401 {
+		t.Errorf("a stranger approving = %d", status)
+	}
+	view := admin.json("GET", "/api/connect/requests/"+id, nil, 200)
+	if view["service"] != "labbook" || view["code"] != req["code"] || view["returnHost"] != "labbook.example" || view["spaceExists"] != false || view["claimSecret"] != nil {
+		t.Errorf("what the owner sees = %v", view)
+	}
+	// The owner may grant less than was asked, never more.
+	admin.json("POST", "/api/connect/requests/"+id+"/approve", map[string]any{"access": "write"}, 400)
+	done := admin.json("POST", "/api/connect/requests/"+id+"/approve", map[string]any{"access": "publish", "quotaMB": 5, "expiresInDays": 30}, 200)
+	if back := done["returnUrl"].(string); !strings.HasPrefix(back, "https://labbook.example/settings?") || !strings.Contains(back, "result=approved") ||
+		!strings.Contains(back, "tab=storage") || strings.Contains(back, "cab_") || strings.Contains(back, req["claimSecret"].(string)) {
+		t.Errorf("return address = %s", back)
+	}
+	admin.json("POST", "/api/connect/requests/"+id+"/approve", map[string]any{}, 409)
+
+	status, got := claim(req)
+	if status != 200 || got["space"] != "labbook" || got["access"] != "publish" || got["quotaBytes"] != float64(5<<20) || got["expiresAt"] == nil {
+		t.Fatalf("claim = %d %v", status, got)
+	}
+	if status, _ := claim(req); status != 410 {
+		t.Errorf("a second claim = %d", status)
+	}
+	// What it got is a token of that space and nothing more.
+	token := "Bearer " + got["token"].(string)
+	if res, body := svc.do("GET", "/api/me", nil, "Authorization", token); !strings.Contains(string(body), `"access":"publish"`) ||
+		!strings.Contains(string(body), `"confined":true`) || !strings.Contains(string(body), `"expiresAt"`) {
+		t.Errorf("me = %d %s", res.StatusCode, body)
+	}
+	spaces := admin.json("GET", "/api/spaces", nil, 200)["spaces"].([]any)
+	if len(spaces) != 1 || spaces[0].(map[string]any)["name"] != "labbook" {
+		t.Fatalf("spaces = %v", spaces)
+	}
+
+	// Connecting again adds a token to the same space.
+	again := ask(`{"service":"labbook","space":"labbook"}`)
+	if v := admin.json("GET", "/api/connect/requests/"+again["requestId"].(string), nil, 200); v["spaceExists"] != true || v["access"] != "issue" {
+		t.Errorf("second request = %v", v)
+	}
+	admin.json("POST", "/api/connect/requests/"+again["requestId"].(string)+"/approve", map[string]any{}, 200)
+	if status, got := claim(again); status != 200 || got["access"] != "issue" || got["expiresAt"] != nil {
+		t.Errorf("second claim = %d %v", status, got)
+	}
+	if list := admin.json("GET", "/api/spaces/"+spaces[0].(map[string]any)["id"].(string)+"/tokens", nil, 200)["tokens"].([]any); len(list) != 2 {
+		t.Errorf("tokens of the space = %v", list)
+	}
+
+	// Declined.
+	no := ask(`{"service":"other"}`)
+	if out := admin.json("POST", "/api/connect/requests/"+no["requestId"].(string)+"/deny", map[string]any{}, 200); out["returnUrl"] != "" {
+		t.Errorf("deny = %v", out)
+	}
+	if status, _ := claim(no); status != 403 {
+		t.Errorf("claim after a denial = %d", status)
+	}
+
+	// What is refused at the door, and how many may wait.
+	for _, bad := range []string{`{}`, `{"service":"x","access":"all"}`, `{"service":"x","space":"a/b"}`,
+		`{"service":"x","returnUrl":"http://evil.example/"}`, `{"service":"x","returnUrl":"javascript:alert(1)"}`} {
+		if status, _ := post(svc, "/api/connect/requests", bad); status != 400 {
+			t.Errorf("asking with %s = %d", bad, status)
+		}
+	}
+	for i := 0; i < 5; i++ {
+		ask(`{"service":"flood","returnUrl":"http://localhost:3000/back"}`)
+	}
+	if status, _ := post(svc, "/api/connect/requests", `{"service":"flood"}`); status != 429 {
+		t.Errorf("a sixth waiting request = %d", status)
 	}
 }

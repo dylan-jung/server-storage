@@ -69,6 +69,34 @@ func (l *Library) readableChain(ctx context.Context, p domain.Principal, id doma
 // may not, or nil. Adapters use it to refuse early with the same answer.
 func RequireWrite(p domain.Principal) error { return requireWrite(p) }
 
+// RequireMayWrite refuses a caller that may change nothing anywhere, before
+// any path is looked at. Where exactly it may write is decided per place.
+func RequireMayWrite(p domain.Principal) error {
+	if domain.MayWrite(p) {
+		return nil
+	}
+	return requireWrite(p)
+}
+
+// writeIn refuses a change at chain to a caller that may not make it there.
+// A place the caller cannot even read answers "not found".
+func writeIn(p domain.Principal, chain []domain.Node, alter bool) error {
+	if err := RequireMayWrite(p); err != nil {
+		return err
+	}
+	ok := domain.CanWriteIn(p, chain)
+	if alter {
+		ok = domain.CanAlter(p, chain)
+	}
+	switch {
+	case ok:
+		return nil
+	case !domain.CanRead(p, chain):
+		return domain.ErrNotFound
+	}
+	return fmt.Errorf("%w: this token works inside its own space only", domain.ErrForbidden)
+}
+
 func requireWrite(p domain.Principal) error {
 	if domain.CanWrite(p) {
 		return nil
@@ -246,11 +274,14 @@ func (l *Library) dropBlob(ctx context.Context, key string) {
 // replaced, renamed, moved or removed. It cannot be undone; the owner can
 // still delete the sealed thing as a whole.
 func (l *Library) Seal(ctx context.Context, p domain.Principal, id domain.NodeID) (domain.Node, error) {
-	if err := requireWrite(p); err != nil {
+	if err := RequireMayWrite(p); err != nil {
 		return domain.Node{}, err
 	}
 	chain, err := l.Nodes.Chain(ctx, id)
 	if err != nil {
+		return domain.Node{}, err
+	}
+	if err := writeIn(p, chain, true); err != nil {
 		return domain.Node{}, err
 	}
 	n := chain[0]
@@ -270,7 +301,7 @@ func (l *Library) Seal(ctx context.Context, p domain.Principal, id domain.NodeID
 // EnsureFolders walks names below start, creating whatever is missing, and
 // returns the last folder: mkdir -p.
 func (l *Library) EnsureFolders(ctx context.Context, p domain.Principal, start domain.NodeID, names []string) (domain.NodeID, error) {
-	if err := requireWrite(p); err != nil {
+	if err := RequireMayWrite(p); err != nil {
 		return "", err
 	}
 	at := start
@@ -306,14 +337,18 @@ func (l *Library) EnsureFolders(ctx context.Context, p domain.Principal, start d
 }
 
 func (l *Library) CreateFolder(ctx context.Context, p domain.Principal, parent domain.NodeID, rawName string) (domain.Node, error) {
-	if err := requireWrite(p); err != nil {
+	if err := RequireMayWrite(p); err != nil {
 		return domain.Node{}, err
 	}
 	name, err := domain.ParseName(rawName)
 	if err != nil {
 		return domain.Node{}, err
 	}
-	if _, err := l.liveFolder(ctx, parent); err != nil {
+	parentChain, err := l.liveFolder(ctx, parent)
+	if err != nil {
+		return domain.Node{}, err
+	}
+	if err := writeIn(p, parentChain, false); err != nil {
 		return domain.Node{}, err
 	}
 	now := l.Clock.Now()
@@ -352,7 +387,7 @@ type UploadInput struct {
 // recorded after; if recording fails the blob is removed again, so the tree
 // never points at missing content.
 func (l *Library) Upload(ctx context.Context, p domain.Principal, in UploadInput) (domain.Node, error) {
-	if err := requireWrite(p); err != nil {
+	if err := RequireMayWrite(p); err != nil {
 		return domain.Node{}, err
 	}
 	name, err := domain.ParseName(in.Name)
@@ -361,6 +396,9 @@ func (l *Library) Upload(ctx context.Context, p domain.Principal, in UploadInput
 	}
 	parentChain, err := l.liveFolder(ctx, in.Parent)
 	if err != nil {
+		return domain.Node{}, err
+	}
+	if err := writeIn(p, parentChain, false); err != nil {
 		return domain.Node{}, err
 	}
 
@@ -534,7 +572,7 @@ type Patch struct {
 }
 
 func (l *Library) Update(ctx context.Context, p domain.Principal, id domain.NodeID, patch Patch) (domain.Node, error) {
-	if err := requireWrite(p); err != nil {
+	if err := RequireMayWrite(p); err != nil {
 		return domain.Node{}, err
 	}
 	n, err := l.Nodes.Get(ctx, id)
@@ -542,6 +580,8 @@ func (l *Library) Update(ctx context.Context, p domain.Principal, id domain.Node
 		return domain.Node{}, err
 	}
 	if chain, err := l.Nodes.Chain(ctx, id); err != nil {
+		return domain.Node{}, err
+	} else if err := writeIn(p, chain, true); err != nil {
 		return domain.Node{}, err
 	} else if domain.Sealed(chain) {
 		return domain.Node{}, fmt.Errorf("%w: this is sealed and can no longer be changed, only deleted whole", domain.ErrSealed)
@@ -559,6 +599,9 @@ func (l *Library) Update(ctx context.Context, p domain.Principal, id domain.Node
 		if err != nil {
 			return domain.Node{}, err
 		}
+		if err := writeIn(p, target, false); err != nil {
+			return domain.Node{}, err
+		}
 		for _, anc := range target {
 			if anc.ID == n.ID {
 				return domain.Node{}, fmt.Errorf("%w: a folder cannot be moved into itself", domain.ErrInvalid)
@@ -572,7 +615,7 @@ func (l *Library) Update(ctx context.Context, p domain.Principal, id domain.Node
 // Trash hides nodes without deleting anything. They can be restored until
 // they are purged.
 func (l *Library) Trash(ctx context.Context, p domain.Principal, ids []domain.NodeID) error {
-	if err := requireWrite(p); err != nil {
+	if err := RequireMayWrite(p); err != nil {
 		return err
 	}
 	now := l.Clock.Now()
@@ -591,6 +634,9 @@ func (l *Library) Trash(ctx context.Context, p domain.Principal, ids []domain.No
 		// own hand: a program holding a token cannot unpublish results.
 		chain, err := l.Nodes.Chain(ctx, id)
 		if err != nil {
+			return err
+		}
+		if err := writeIn(p, chain, true); err != nil {
 			return err
 		}
 		if domain.Sealed(chain[1:]) || n.SealedAt != nil && p.ViaToken {
