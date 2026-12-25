@@ -48,7 +48,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 __all__ = ["Cabinet", "CabinetError", "fetch", "MANIFEST", "MANIFEST_SCHEMA", "CONFIG_PATH"]
-__version__ = "0.5.0"
+__version__ = "0.5.1"
 
 MANIFEST = "manifest.json"
 MANIFEST_SCHEMA = "labbook-artifact/1"
