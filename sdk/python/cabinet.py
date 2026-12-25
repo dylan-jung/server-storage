@@ -309,12 +309,6 @@ class Cabinet:
 
     # ---- finished results ----
 
-    def seal(self, remote: str) -> dict:
-        """Make a file or folder final: nothing in it can be added, replaced,
-        renamed or removed afterwards. This cannot be undone; only the owner,
-        logged in, can still delete it as a whole."""
-        return self._json("POST", self._fs(remote, "seal"))["node"]
-
     def publish(self, local: str | os.PathLike, to: str, *, title: str = "", description: str = "",
                 metrics: dict | None = None, params: dict | None = None,
                 descriptions: dict[str, str] | None = None, external: list[dict] | None = None,
@@ -488,7 +482,6 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("share", help="make a public link and print it")
     p.add_argument("remote"); p.add_argument("--slug"); p.add_argument("--password")
     p.add_argument("--hours", type=float, help="expire after this many hours")
-    p = sub.add_parser("seal", help="make a file or folder final (cannot be undone)"); p.add_argument("remote")
     p = sub.add_parser("publish", help="upload results, freeze them for good and print the address")
     p.add_argument("local", help="a folder of results, or one file")
     p.add_argument("--to", required=True, metavar="PROJECT/EXPERIMENT/RUN", help="where the working copy goes")
@@ -519,9 +512,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"saved to {login(url, token)}")
             return 0
         s = Cabinet()
-        if args.cmd == "seal":
-            s.seal(args.remote)
-        elif args.cmd == "publish":
+        if args.cmd == "publish":
             load = lambda path: json.loads(Path(path).read_text(encoding="utf-8")) if path else None
             if any("=" not in d for d in args.desc + args.external):
                 raise ValueError("--desc takes PATH=TEXT and --external takes TITLE=WHERE")

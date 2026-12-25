@@ -240,6 +240,20 @@ func (f *fakeUsers) ByUsername(ctx context.Context, name string) (domain.User, e
 	return domain.User{}, domain.ErrNotFound
 }
 
+func (f *fakeUsers) Owner(ctx context.Context) (domain.User, error) {
+	if len(f.users) == 0 {
+		return domain.User{}, domain.ErrNotFound
+	}
+	return f.users[0], nil
+}
+func (f *fakeUsers) SetSubject(ctx context.Context, id, subject string) error {
+	for i := range f.users {
+		if f.users[i].ID == id {
+			f.users[i].Subject = subject
+		}
+	}
+	return nil
+}
 func (f *fakeUsers) SetPassword(ctx context.Context, id, hash string) error {
 	for i := range f.users {
 		if f.users[i].ID == id {

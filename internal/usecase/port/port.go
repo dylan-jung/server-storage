@@ -57,6 +57,16 @@ type UserRepository interface {
 	Insert(ctx context.Context, u domain.User) error
 	ByUsername(ctx context.Context, username string) (domain.User, error)
 	SetPassword(ctx context.Context, id, passwordHash string) error
+	// Owner returns the account that owns the library: the first one made.
+	Owner(ctx context.Context) (domain.User, error)
+	SetSubject(ctx context.Context, id, subject string) error
+}
+
+// SignIn is a service outside this program that tells us who a person is.
+type SignIn interface {
+	AuthorizeURL(ctx context.Context, redirectURI, state, nonce, challenge string) (string, error)
+	Exchange(ctx context.Context, code, verifier, redirectURI, nonce string) (domain.Identity, error)
+	LogoutURL(ctx context.Context, returnTo string) string
 }
 
 type SessionRepository interface {
@@ -101,6 +111,21 @@ type TokenRepository interface {
 	List(ctx context.Context) ([]domain.APIToken, error)
 	Delete(ctx context.Context, id string) error
 	Touch(ctx context.Context, id string, at time.Time) error
+}
+
+type ConnectRepository interface {
+	Insert(ctx context.Context, r domain.ConnectRequest) error
+	Get(ctx context.Context, id string) (domain.ConnectRequest, error)
+	// Decide moves a pending request to approved or denied, storing what was
+	// decided; domain.ErrConflict if it is no longer pending.
+	Decide(ctx context.Context, r domain.ConnectRequest) error
+	// Claim moves an approved request to claimed; domain.ErrGone if another
+	// claim got there first.
+	Claim(ctx context.Context, id string) error
+	// Open counts the pending requests that have not run out: all of them,
+	// and those from one address.
+	Open(ctx context.Context, from string, now time.Time) (all, same int, err error)
+	DeleteBefore(ctx context.Context, t time.Time) error
 }
 
 type BundleRepository interface {

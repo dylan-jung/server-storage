@@ -1,5 +1,7 @@
 package domain
 
+import "time"
+
 type PrincipalKind int
 
 const (
@@ -28,7 +30,9 @@ type Principal struct {
 	// Scope confines a token to one folder and what lies below it.
 	Scope NodeID
 	// Label names the token in use, for the caller's own information.
-	Label string
+	// ExpiresAt is when the token behind this principal runs out, if it does.
+	ExpiresAt *time.Time
+	Label     string
 }
 
 func Anonymous() Principal { return Principal{Kind: PrincipalAnonymous} }

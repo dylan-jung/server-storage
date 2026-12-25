@@ -27,19 +27,24 @@ type NewToken struct {
 	Issue    bool // with Publish: may also hand out upload tickets
 	// IssuePrefix confines the tickets to below this path; empty = anywhere.
 	IssuePrefix string
-	// Scope confines the whole token to one space; such a token never writes.
+	// Scope confines the whole token to one space.
 	Scope domain.NodeID
 	TTL   time.Duration // 0 = never expires
 }
 
-// requireOwner: tokens are managed only from a real login, so that a leaked
-// token cannot be used to mint more of them.
-func requireOwner(p domain.Principal) error {
+// requireOwner admits whoever acts as the owner: the login, or a master key.
+// Connections and their tokens are managed at this level.
+func requireOwner(p domain.Principal) error { return requireWrite(p) }
+
+// requireLogin admits the login alone. Master keys are managed here, so that
+// a leaked master key cannot be used to mint more of them or outlive its
+// revocation.
+func requireLogin(p domain.Principal) error {
 	if err := requireWrite(p); err != nil {
 		return err
 	}
 	if p.ViaToken {
-		return fmt.Errorf("%w: API tokens are managed from a login, not with a token", domain.ErrForbidden)
+		return fmt.Errorf("%w: master keys are managed from a login, not with a key", domain.ErrForbidden)
 	}
 	return nil
 }
@@ -47,7 +52,11 @@ func requireOwner(p domain.Principal) error {
 // Create returns the stored record and the token itself, which is never
 // retrievable again.
 func (t *Tokens) Create(ctx context.Context, p domain.Principal, in NewToken) (domain.APIToken, string, error) {
-	if err := requireOwner(p); err != nil {
+	guard := requireOwner
+	if in.Scope == "" {
+		guard = requireLogin
+	}
+	if err := guard(p); err != nil {
 		return domain.APIToken{}, "", err
 	}
 	name := strings.TrimSpace(in.Name)
@@ -63,13 +72,15 @@ func (t *Tokens) Create(ctx context.Context, p domain.Principal, in NewToken) (d
 		ID:        t.Secrets.NewID(),
 		Name:      name,
 		TokenHash: t.Secrets.HashToken(secret),
-		ReadOnly:  in.ReadOnly || in.Scope != "",
+		ReadOnly:  in.ReadOnly,
 		Scope:     in.Scope,
-		Publish:   (in.ReadOnly || in.Scope != "") && in.Publish,
-		Issue:     (in.ReadOnly || in.Scope != "") && in.Publish && in.Issue,
+		Publish:   in.ReadOnly && in.Publish,
+		Issue:     in.ReadOnly && in.Publish && in.Issue,
 		CreatedAt: now,
 	}
-	if rec.Issue {
+	// A confined token carries its space's path whether or not it issues
+	// tickets: that is also what keeps its tickets inside the space.
+	if rec.Issue || rec.Scope != "" {
 		var parts []string
 		for _, part := range strings.Split(in.IssuePrefix, "/") {
 			if part == "" {
@@ -95,8 +106,9 @@ func (t *Tokens) Create(ctx context.Context, p domain.Principal, in NewToken) (d
 // Expired reports whether a token has run out, by this use case's clock.
 func (t *Tokens) Expired(rec domain.APIToken) bool { return rec.Expired(t.Clock.Now()) }
 
+// List returns the master keys: the tokens confined to no connection.
 func (t *Tokens) List(ctx context.Context, p domain.Principal) ([]domain.APIToken, error) {
-	if err := requireOwner(p); err != nil {
+	if err := requireLogin(p); err != nil {
 		return nil, err
 	}
 	all, err := t.Tokens.List(ctx)
@@ -117,6 +129,17 @@ func (t *Tokens) Revoke(ctx context.Context, p domain.Principal, id string) erro
 	if err := requireOwner(p); err != nil {
 		return err
 	}
+	all, err := t.Tokens.List(ctx)
+	if err != nil {
+		return err
+	}
+	for _, rec := range all {
+		if rec.ID == id && rec.Scope == "" {
+			if err := requireLogin(p); err != nil {
+				return err
+			}
+		}
+	}
 	return t.Tokens.Delete(ctx, id)
 }
 
@@ -136,5 +159,5 @@ func (t *Tokens) Authenticate(ctx context.Context, secret string) domain.Princip
 	if rec.LastUsedAt == nil || now.Sub(*rec.LastUsedAt) > time.Minute {
 		_ = t.Tokens.Touch(ctx, rec.ID, now)
 	}
-	return domain.Principal{Kind: domain.PrincipalAdmin, UserID: "token:" + rec.ID, ViaToken: true, ReadOnly: rec.ReadOnly, Publish: rec.Publish, Issue: rec.Issue, IssuePrefix: rec.IssuePrefix, Scope: rec.Scope, Label: rec.Name}
+	return domain.Principal{Kind: domain.PrincipalAdmin, UserID: "token:" + rec.ID, ViaToken: true, ReadOnly: rec.ReadOnly, Publish: rec.Publish, Issue: rec.Issue, IssuePrefix: rec.IssuePrefix, Scope: rec.Scope, Label: rec.Name, ExpiresAt: rec.ExpiresAt}
 }

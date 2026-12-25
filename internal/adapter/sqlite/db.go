@@ -114,6 +114,23 @@ var migrations = []string{
 	ALTER TABLE bundles ADD COLUMN node TEXT NOT NULL DEFAULT '';
 	CREATE INDEX bundles_node ON bundles(node);`,
 	`ALTER TABLE api_tokens ADD COLUMN scope TEXT NOT NULL DEFAULT '';`,
+	`CREATE TABLE connect_requests (
+		id         TEXT PRIMARY KEY,
+		service    TEXT NOT NULL,
+		space      TEXT NOT NULL,
+		access     TEXT NOT NULL,
+		return_url TEXT NOT NULL,
+		code       TEXT NOT NULL,
+		claim_hash TEXT NOT NULL,
+		origin     TEXT NOT NULL,
+		state      TEXT NOT NULL,
+		created_at INTEGER NOT NULL,
+		expires_at INTEGER NOT NULL,
+		space_id   TEXT NOT NULL DEFAULT '',
+		granted    TEXT NOT NULL DEFAULT '',
+		token_ttl  INTEGER NOT NULL DEFAULT 0
+	);`,
+	`ALTER TABLE users ADD COLUMN subject TEXT NOT NULL DEFAULT '';`,
 }
 
 type DB struct {
@@ -179,6 +196,7 @@ func (d *DB) migrate(ctx context.Context, target int) error {
 	return nil
 }
 
+func (d *DB) Connects() *Connects { return &Connects{db: d.sql} }
 func (d *DB) Nodes() *Nodes       { return &Nodes{db: d.sql} }
 func (d *DB) Users() *Users       { return &Users{db: d.sql} }
 func (d *DB) Sessions() *Sessions { return &Sessions{db: d.sql} }

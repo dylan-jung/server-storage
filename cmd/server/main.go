@@ -19,6 +19,7 @@ import (
 	"github.com/dylan-jung/cabinet/internal/adapter/blob/local"
 	"github.com/dylan-jung/cabinet/internal/adapter/crypto"
 	"github.com/dylan-jung/cabinet/internal/adapter/httpapi"
+	"github.com/dylan-jung/cabinet/internal/adapter/oidc"
 	"github.com/dylan-jung/cabinet/internal/adapter/sqlite"
 	"github.com/dylan-jung/cabinet/internal/domain"
 	"github.com/dylan-jung/cabinet/internal/infra/config"
@@ -46,6 +47,8 @@ type app struct {
 	bundles *usecase.Bundles
 	uploads *usecase.Uploads
 	spaces  *usecase.Spaces
+	connect *usecase.Connect
+	signIn  port.SignIn
 	close   func()
 }
 
@@ -82,6 +85,7 @@ func compose(ctx context.Context, cfg config.Config) (*app, error) {
 		auth: &usecase.Auth{
 			Users: db.Users(), Sessions: db.Sessions(),
 			Hasher: hasher, Secrets: secrets, Clock: clock,
+			OwnerEmail: cfg.SSOOwnerEmail,
 		},
 		library: &usecase.Library{
 			Nodes: db.Nodes(), Blobs: blobs, Shares: db.Shares(), Secrets: secrets, Clock: clock,
@@ -106,16 +110,22 @@ func compose(ctx context.Context, cfg config.Config) (*app, error) {
 		Library: a.library, Spaces: db.Spaces(), Bundles: db.Bundles(), Nodes: db.Nodes(),
 		Tokens: a.tokens, Secrets: secrets, Clock: clock,
 	}
+	if cfg.SSOIssuer != "" {
+		a.signIn = oidc.New(cfg.SSOIssuer, cfg.SSOClientID)
+	}
+	a.connect = &usecase.Connect{Requests: db.Connects(), Spaces: a.spaces, Secrets: secrets, Clock: clock}
 	return a, nil
 }
 
 // api wires every use case into the HTTP adapter. The tests serve through
 // this same function, so a use case left out here fails them.
 func (a *app) api(log *slog.Logger) *httpapi.Server {
-	return &httpapi.Server{
+	srv := &httpapi.Server{
 		Auth: a.auth, Library: a.library, Shares: a.shares, Tokens: a.tokens,
-		Bundles: a.bundles, Uploads: a.uploads, Spaces: a.spaces, Log: log, Version: version,
+		Bundles: a.bundles, Uploads: a.uploads, Spaces: a.spaces, Connect: a.connect, Log: log, Version: version,
+		SignIn: a.signIn,
 	}
+	return srv
 }
 
 func run(log *slog.Logger) error {
@@ -136,7 +146,7 @@ func run(log *slog.Logger) error {
 		return command(ctx, log, a, os.Args[1:])
 	}
 
-	if cfg.AdminUsername != "" && cfg.AdminPassword != "" {
+	if cfg.SSOIssuer == "" && cfg.AdminUsername != "" && cfg.AdminPassword != "" {
 		did, err := a.auth.Provision(ctx, cfg.AdminUsername, cfg.AdminPassword)
 		if err != nil {
 			return fmt.Errorf("admin account: %w", err)

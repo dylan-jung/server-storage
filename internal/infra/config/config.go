@@ -31,6 +31,12 @@ type Config struct {
 	TrashRetention time.Duration
 	// TrustProxy: believe X-Forwarded-* headers (set behind a reverse proxy).
 	TrustProxy bool
+	// SSOIssuer, when set, makes people sign in through that OpenID Connect
+	// issuer instead of with a password kept here. SSOOwnerEmail names the
+	// one account that owns this server.
+	SSOIssuer     string
+	SSOClientID   string
+	SSOOwnerEmail string
 }
 
 func env(key, fallback string) string {
@@ -47,6 +53,10 @@ func Load() (Config, error) {
 		StorageURL:    os.Getenv("STORAGE_URL"),
 		AdminUsername: os.Getenv("ADMIN_USERNAME"),
 		AdminPassword: os.Getenv("ADMIN_PASSWORD"),
+	}
+	c.SSOIssuer, c.SSOClientID, c.SSOOwnerEmail = os.Getenv("SSO_ISSUER"), env("SSO_CLIENT_ID", "cabinet"), os.Getenv("SSO_OWNER_EMAIL")
+	if (c.SSOIssuer == "") != (c.SSOOwnerEmail == "") {
+		return c, fmt.Errorf("SSO_ISSUER and SSO_OWNER_EMAIL are set together or not at all")
 	}
 	c.DatabasePath = env("DATABASE_PATH", filepath.Join(c.DataDir, "storage.db"))
 

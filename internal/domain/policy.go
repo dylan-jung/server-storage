@@ -43,10 +43,37 @@ func CanRead(p Principal, chain []Node) bool {
 	return false
 }
 
-// CanWrite covers every change: upload, rename, move, trash, sharing.
-// A token confined to a space never writes directly: a service adds to its
-// space through upload tickets, and what it stored stays as stored.
+// CanWrite covers every change anywhere in the library: upload, rename,
+// move, trash, sharing. Only the owner's own login has it; a token belongs
+// to a connection and is confined to that connection's space.
 func CanWrite(p Principal) bool { return p.IsAdmin() && !p.ReadOnly && p.Scope == "" }
+
+// MayWrite reports whether p may change anything at all; CanWriteIn decides
+// for a given place.
+func MayWrite(p Principal) bool { return p.IsAdmin() && !p.ReadOnly }
+
+// CanWriteIn reports whether p may add to or change what lies at chain. A
+// token confined to a space may do so inside the space only.
+func CanWriteIn(p Principal, chain []Node) bool {
+	if !MayWrite(p) || len(chain) == 0 {
+		return false
+	}
+	if p.Scope == "" {
+		return true
+	}
+	for _, n := range chain {
+		if n.ID == p.Scope {
+			return true
+		}
+	}
+	return false
+}
+
+// CanAlter reports whether p may rename, move or delete the node itself. A
+// confined token may not touch the folder it is confined to.
+func CanAlter(p Principal, chain []Node) bool {
+	return CanWriteIn(p, chain) && chain[0].ID != p.Scope
+}
 
 // Sealed reports whether the node or any ancestor has been sealed, and so
 // may not change. A link to something sealed keeps meaning what it meant.
@@ -63,7 +90,7 @@ func Sealed(chain []Node) bool {
 // a public address but changes and removes nothing, so it can be granted
 // to a caller that may not write.
 func CanPublish(p Principal) bool {
-	return CanWrite(p) || p.IsAdmin() && p.Publish
+	return MayWrite(p) || p.IsAdmin() && p.Publish
 }
 
 // CanIssue reports whether p may hand out an upload ticket for the path.
@@ -116,5 +143,5 @@ func AccessLevel(readOnly, publish, issue bool) string {
 // MayIssue reports whether p may hand out upload tickets at all; CanIssue
 // decides for a given path.
 func MayIssue(p Principal) bool {
-	return CanWrite(p) || p.IsAdmin() && p.Issue
+	return MayWrite(p) || p.IsAdmin() && p.Issue
 }

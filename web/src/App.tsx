@@ -5,8 +5,9 @@ import { FileView } from './FileView';
 import { Editor } from './Editor';
 import { TrashPage, SharesPage } from './Admin';
 import { TokensPage } from './Tokens';
-import { BundlePage, PublishedPage } from './Bundles';
+import { BundlePage } from './Bundles';
 import { SharePage } from './SharePage';
+import { ConnectPage } from './Connect';
 import { AskHost, EmptyState, Icon, Link, Logo, Toasts, useLoad, usePath, type IconName } from './ui';
 import { errorMessage, formatSize } from './util';
 
@@ -17,6 +18,7 @@ export function App() {
   let screen: ReactNode;
   const share = path.match(/^\/s\/([^/]+)(?:\/(f|v)\/([^/]+))?\/?$/);
   const bundle = path.match(/^\/a\/([^/]+)\/?$/);
+  const connect = path.match(/^\/connect\/([^/]+)\/?$/);
   if (bundle) {
     // Published results are read by address alone, like share links.
     screen = <BundlePage id={bundle[1]} />;
@@ -31,8 +33,13 @@ export function App() {
     );
   } else if (session.data.setupRequired) {
     screen = <AuthForm mode="setup" onDone={session.reload} />;
+  } else if (!session.data.admin && session.data.sso) {
+    screen = <SignIn path={path} />;
   } else if (!session.data.admin) {
     screen = <AuthForm mode="login" onDone={session.reload} />;
+  } else if (connect) {
+    // Deciding on a connection is its own screen: nothing else to click.
+    screen = <ConnectPage id={connect[1]} />;
   } else {
     screen = <AdminApp path={path} />;
   }
@@ -57,10 +64,9 @@ function AdminApp({ path }: { path: string }) {
   else if (path === '/shares') page = <SharesPage />;
   else if (path === '/trash') page = <TrashPage onChange={usage.reload} />;
   else if (path === '/tokens') page = <TokensPage />;
-  else if (path === '/published') page = <PublishedPage onChange={usage.reload} />;
   else page = <NotFound />;
 
-  const section = path === '/shares' ? 'shares' : path === '/trash' ? 'trash' : path === '/tokens' ? 'tokens' : path === '/published' ? 'published' : 'files';
+  const section = path === '/shares' ? 'shares' : path === '/trash' ? 'trash' : path === '/tokens' ? 'tokens' : 'files';
   const nav = (to: string, key: string, icon: IconName, label: string) => (
     <Link to={to} className={`nav-item${section === key ? ' active' : ''}`}>
       <Icon name={icon} />
@@ -75,7 +81,6 @@ function AdminApp({ path }: { path: string }) {
         <nav className="nav">
           {nav('/', 'files', 'files', 'My files')}
           {nav('/shares', 'shares', 'link', 'Shared links')}
-          {nav('/published', 'published', 'files', 'Published')}
           {nav('/trash', 'trash', 'trash', 'Trash')}
           {nav('/tokens', 'tokens', 'key', 'API tokens')}
         </nav>
@@ -84,9 +89,10 @@ function AdminApp({ path }: { path: string }) {
         <button
           className="nav-item"
           onClick={async () => {
-            await api.logout();
+            const out = await api.logout();
             // A full load drops everything the signed-in app had in memory.
-            location.assign('/');
+            // With a sign-in service, leave through it so it forgets us too.
+            location.assign(out.redirect || '/');
           }}
         >
           <Icon name="logout" />
@@ -104,6 +110,35 @@ export function NotFound({ home = '/' }: { home?: string }) {
       <p>It may have been moved or deleted.</p>
       <p><Link to={home} className="btn">Back to start</Link></p>
     </EmptyState>
+  );
+}
+
+const SIGNIN_ERRORS: Record<string, string> = {
+  not_owner: 'That account is not the owner of this cabinet.',
+  unavailable: 'The sign-in service could not be reached. Try again in a moment.',
+  failed: 'Signing in did not complete. Try again.',
+};
+
+/** Logging in happens at the sign-in service. With nothing to say we go
+ *  straight there and come back to the same address; after a failure we
+ *  stop and say why, so the browser does not bounce back and forth. */
+function SignIn({ path }: { path: string }) {
+  const why = new URLSearchParams(location.search).get('signin');
+  const next = why ? '/' : path + location.search;
+  const href = `/auth/login?next=${encodeURIComponent(next)}`;
+  if (!why) {
+    location.replace(href);
+    return <div className="center-screen"><p className="muted">Signing in…</p></div>;
+  }
+  return (
+    <div className="center-screen">
+      <div className="auth-card form">
+        <div className="brand"><Logo size={26} />cabinet</div>
+        <h1>Log in</h1>
+        <p className="error" role="alert">{SIGNIN_ERRORS[why] ?? SIGNIN_ERRORS.failed}</p>
+        <a className="btn primary block" href={href}>Log in</a>
+      </div>
+    </div>
   );
 }
 

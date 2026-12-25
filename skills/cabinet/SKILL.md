@@ -124,7 +124,7 @@ made["url"]   # https://<server>/a/<id>
 - `404 … check the path and the token`: the path is wrong, or the token is
   wrong, expired or revoked. The server does not say which.
 - `403 forbidden`: the token is read-only.
-- `409 sealed`: the owner has locked this file or folder against changes.
+- `409 sealed`: this is part of an artifact, which never changes.
   Write somewhere else; do not look for a way around it.
 - `507 quota_exceeded`: the storage is full; tell the user rather than deleting
   things to make room.
