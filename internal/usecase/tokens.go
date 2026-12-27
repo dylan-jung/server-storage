@@ -23,7 +23,7 @@ type Tokens struct {
 type NewToken struct {
 	Name     string
 	ReadOnly bool
-	Publish  bool // with ReadOnly: may also freeze bundles
+	Publish  bool // with ReadOnly: may also freeze artifacts
 	Issue    bool // with Publish: may also hand out upload tickets
 	// IssuePrefix confines the tickets to below this path; empty = anywhere.
 	IssuePrefix string

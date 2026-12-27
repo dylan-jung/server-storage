@@ -241,7 +241,7 @@ export function Browser({ folderId, onChange }: { folderId: string; onChange: ()
     if (!ok) return;
     setPeek(null);
     void act('Artifact deleted', async () => {
-      await api.deleteBundle(n.artifact!.id);
+      await api.deleteArtifact(n.artifact!.id);
       await api.trash([n.id]);
     });
   };

@@ -79,7 +79,7 @@ type APIToken struct {
 	Name      string
 	TokenHash string
 	ReadOnly  bool
-	// Publish: a read-only token that may also freeze bundles.
+	// Publish: a read-only token that may also freeze artifacts.
 	Publish bool
 	// Issue: may also hand out upload tickets, only below IssuePrefix when set.
 	Issue       bool

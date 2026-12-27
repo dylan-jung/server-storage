@@ -131,6 +131,18 @@ var migrations = []string{
 		token_ttl  INTEGER NOT NULL DEFAULT 0
 	);`,
 	`ALTER TABLE users ADD COLUMN subject TEXT NOT NULL DEFAULT '';`,
+	// The tables take the model's words: a bundle is an artifact, a space
+	// belongs to a connection.
+	`ALTER TABLE bundles RENAME TO artifacts;
+	ALTER TABLE bundle_files RENAME TO artifact_files;
+	ALTER TABLE artifact_files RENAME COLUMN bundle_id TO artifact_id;
+	ALTER TABLE spaces RENAME TO connections;
+	DROP INDEX bundles_digest;
+	DROP INDEX bundles_node;
+	DROP INDEX bundle_files_blob;
+	CREATE UNIQUE INDEX artifacts_digest ON artifacts(digest) WHERE deleted_at IS NULL;
+	CREATE INDEX artifacts_node ON artifacts(node);
+	CREATE INDEX artifact_files_blob ON artifact_files(blob_key);`,
 }
 
 type DB struct {
@@ -196,15 +208,15 @@ func (d *DB) migrate(ctx context.Context, target int) error {
 	return nil
 }
 
-func (d *DB) Connects() *Connects { return &Connects{db: d.sql} }
-func (d *DB) Nodes() *Nodes       { return &Nodes{db: d.sql} }
-func (d *DB) Users() *Users       { return &Users{db: d.sql} }
-func (d *DB) Sessions() *Sessions { return &Sessions{db: d.sql} }
-func (d *DB) Shares() *Shares     { return &Shares{db: d.sql} }
-func (d *DB) Tokens() *Tokens     { return &Tokens{db: d.sql} }
-func (d *DB) Bundles() *Bundles   { return &Bundles{db: d.sql} }
-func (d *DB) Tickets() *Tickets   { return &Tickets{db: d.sql} }
-func (d *DB) Spaces() *Spaces     { return &Spaces{db: d.sql} }
+func (d *DB) ConnectRequests() *ConnectRequests { return &ConnectRequests{db: d.sql} }
+func (d *DB) Nodes() *Nodes                     { return &Nodes{db: d.sql} }
+func (d *DB) Users() *Users                     { return &Users{db: d.sql} }
+func (d *DB) Sessions() *Sessions               { return &Sessions{db: d.sql} }
+func (d *DB) Shares() *Shares                   { return &Shares{db: d.sql} }
+func (d *DB) Tokens() *Tokens                   { return &Tokens{db: d.sql} }
+func (d *DB) Artifacts() *Artifacts             { return &Artifacts{db: d.sql} }
+func (d *DB) Tickets() *Tickets                 { return &Tickets{db: d.sql} }
+func (d *DB) Connections() *Connections         { return &Connections{db: d.sql} }
 
 // ---- shared helpers ----
 

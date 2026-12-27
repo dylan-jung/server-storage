@@ -5,7 +5,7 @@ import { FileView } from './FileView';
 import { Editor } from './Editor';
 import { TrashPage, SharesPage } from './Admin';
 import { TokensPage } from './Tokens';
-import { BundlePage } from './Bundles';
+import { ArtifactPage } from './Artifacts';
 import { SharePage } from './SharePage';
 import { ConnectPage } from './Connect';
 import { AskHost, EmptyState, Icon, Link, Logo, Toasts, useLoad, usePath, type IconName } from './ui';
@@ -17,11 +17,11 @@ export function App() {
 
   let screen: ReactNode;
   const share = path.match(/^\/s\/([^/]+)(?:\/(f|v)\/([^/]+))?\/?$/);
-  const bundle = path.match(/^\/a\/([^/]+)\/?$/);
+  const artifact = path.match(/^\/a\/([^/]+)\/?$/);
   const connect = path.match(/^\/connect\/([^/]+)\/?$/);
-  if (bundle) {
+  if (artifact) {
     // Published results are read by address alone, like share links.
-    screen = <BundlePage id={bundle[1]} />;
+    screen = <ArtifactPage id={artifact[1]} />;
   } else if (share) {
     // Share links work without a session and never show the admin's app.
     screen = <SharePage token={share[1]} view={share[2] as 'f' | 'v' | undefined} id={share[3]} />;

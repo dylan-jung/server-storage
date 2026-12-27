@@ -40,16 +40,16 @@ func main() {
 }
 
 type app struct {
-	auth    *usecase.Auth
-	library *usecase.Library
-	shares  *usecase.Shares
-	tokens  *usecase.Tokens
-	bundles *usecase.Bundles
-	uploads *usecase.Uploads
-	spaces  *usecase.Spaces
-	connect *usecase.Connect
-	signIn  port.SignIn
-	close   func()
+	auth        *usecase.Auth
+	library     *usecase.Library
+	shares      *usecase.Shares
+	tokens      *usecase.Tokens
+	artifacts   *usecase.Artifacts
+	uploads     *usecase.Uploads
+	connections *usecase.Connections
+	connect     *usecase.Connect
+	signIn      port.SignIn
+	close       func()
 }
 
 func compose(ctx context.Context, cfg config.Config) (*app, error) {
@@ -89,8 +89,8 @@ func compose(ctx context.Context, cfg config.Config) (*app, error) {
 		},
 		library: &usecase.Library{
 			Nodes: db.Nodes(), Blobs: blobs, Shares: db.Shares(), Secrets: secrets, Clock: clock,
-			Refs:           db.Bundles(),
-			Spaces:         db.Spaces(),
+			Refs:           db.Artifacts(),
+			Connections:    db.Connections(),
 			MaxUploadBytes: cfg.MaxUploadBytes,
 			QuotaBytes:     cfg.QuotaBytes,
 		},
@@ -101,19 +101,19 @@ func compose(ctx context.Context, cfg config.Config) (*app, error) {
 		tokens: &usecase.Tokens{Tokens: db.Tokens(), Secrets: secrets, Clock: clock},
 		close:  func() { closeBlobs(); db.Close() },
 	}
-	a.bundles = &usecase.Bundles{
-		Library: a.library, Bundles: db.Bundles(), Refs: db.Bundles(),
+	a.artifacts = &usecase.Artifacts{
+		Library: a.library, Artifacts: db.Artifacts(), Refs: db.Artifacts(),
 		Blobs: blobs, Secrets: secrets, Clock: clock,
 	}
-	a.uploads = &usecase.Uploads{Library: a.library, Bundles: a.bundles, Tickets: db.Tickets(), Secrets: secrets, Clock: clock}
-	a.spaces = &usecase.Spaces{
-		Library: a.library, Spaces: db.Spaces(), Bundles: db.Bundles(), Nodes: db.Nodes(),
+	a.uploads = &usecase.Uploads{Library: a.library, Artifacts: a.artifacts, Tickets: db.Tickets(), Secrets: secrets, Clock: clock}
+	a.connections = &usecase.Connections{
+		Library: a.library, Connections: db.Connections(), Artifacts: db.Artifacts(), Nodes: db.Nodes(),
 		Tokens: a.tokens, Secrets: secrets, Clock: clock,
 	}
 	if cfg.SSOIssuer != "" {
 		a.signIn = oidc.New(cfg.SSOIssuer, cfg.SSOClientID)
 	}
-	a.connect = &usecase.Connect{Requests: db.Connects(), Spaces: a.spaces, Secrets: secrets, Clock: clock}
+	a.connect = &usecase.Connect{Requests: db.ConnectRequests(), Connections: a.connections, Secrets: secrets, Clock: clock}
 	return a, nil
 }
 
@@ -122,7 +122,7 @@ func compose(ctx context.Context, cfg config.Config) (*app, error) {
 func (a *app) api(log *slog.Logger) *httpapi.Server {
 	srv := &httpapi.Server{
 		Auth: a.auth, Library: a.library, Shares: a.shares, Tokens: a.tokens,
-		Bundles: a.bundles, Uploads: a.uploads, Spaces: a.spaces, Connect: a.connect, Log: log, Version: version,
+		Artifacts: a.artifacts, Uploads: a.uploads, Connections: a.connections, Connect: a.connect, Log: log, Version: version,
 		SignIn: a.signIn,
 	}
 	return srv

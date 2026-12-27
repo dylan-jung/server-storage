@@ -21,7 +21,7 @@ type Principal struct {
 	// Such a request cannot manage tokens, and ReadOnly bars every change.
 	ViaToken bool
 	ReadOnly bool
-	// Publish lets a read-only caller freeze what it can read into bundles.
+	// Publish lets a read-only caller freeze what it can read into artifacts.
 	Publish bool
 	// Issue lets the caller hand out upload tickets, below IssuePrefix when
 	// that is set.

@@ -2,10 +2,10 @@ package domain
 
 import "time"
 
-// A Bundle is a frozen copy of a file or folder: it holds the content as it
+// A Artifact is a frozen copy of a file or folder: it holds the content as it
 // was when frozen and never changes. Anyone who has its id may read it, so
 // the id is as unguessable as a share token.
-type Bundle struct {
+type Artifact struct {
 	ID    string
 	Title string
 	// Path is where the content was frozen from, for the owner's reference;
@@ -13,7 +13,7 @@ type Bundle struct {
 	Path string
 	Node NodeID
 	// Digest identifies the whole content; freezing the same content again
-	// returns the same bundle.
+	// returns the same artifact.
 	Digest    string
 	Manifest  []byte // JSON, complete
 	Files     int
@@ -22,8 +22,8 @@ type Bundle struct {
 	DeletedAt *time.Time
 }
 
-// A BundleFile is one file held by a bundle.
-type BundleFile struct {
+// A ArtifactFile is one file held by a artifact.
+type ArtifactFile struct {
 	Path        string
 	BlobKey     string
 	Size        int64

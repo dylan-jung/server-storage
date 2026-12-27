@@ -107,12 +107,7 @@ export class ApiError extends Error {
   }
 }
 
-export interface BundleInfo {
-  id: string; url: string; manifestUrl: string; sha256: string; createdAt: string;
-  files: number; bytes: number; title: string; path: string;
-}
-
-export interface BundleManifest {
+export interface ArtifactManifest {
   id: string; title: string; description?: string;
   project?: string; experiment?: string; run?: string;
   createdAt: string; command?: string;
@@ -202,9 +197,8 @@ export const api = {
   approveConnect: (id: string, input: { space: string; quotaMB: number; access: TokenAccess; expiresInDays: number }) =>
     request<{ returnUrl: string }>('POST', `/api/connect/requests/${id}/approve`, input),
   denyConnect: (id: string) => request<{ returnUrl: string }>('POST', `/api/connect/requests/${id}/deny`, {}),
-  listBundles: () => request<{ bundles: BundleInfo[] }>('GET', '/api/bundles'),
-  deleteBundle: (id: string) => request<void>('DELETE', `/api/bundles/${id}`),
-  bundleManifest: (id: string) => request<BundleManifest>('GET', `/a/${id}/manifest.json`),
+  deleteArtifact: (id: string) => request<void>('DELETE', `/api/bundles/${id}`),
+  artifactManifest: (id: string) => request<ArtifactManifest>('GET', `/a/${id}/manifest.json`),
 
   shareInfo: (token: string) => request<ShareInfo>('GET', `/api/s/${token}`),
   unlockShare: (token: string, password: string) => request('POST', `/api/s/${token}/unlock`, { password }),

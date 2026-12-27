@@ -153,10 +153,10 @@ func (r *Nodes) Usage(ctx context.Context) (int64, int64, error) {
 	if err != nil {
 		return 0, 0, err
 	}
-	// Content only a bundle still holds takes space too; count each blob once.
+	// Content only a artifact still holds takes space too; count each blob once.
 	var held int64
 	err = r.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(size), 0) FROM (
-		SELECT MAX(size) AS size FROM bundle_files
+		SELECT MAX(size) AS size FROM artifact_files
 		WHERE blob_key NOT IN (SELECT blob_key FROM nodes WHERE kind = 'file')
 		GROUP BY blob_key)`).Scan(&held)
 	bytes += held

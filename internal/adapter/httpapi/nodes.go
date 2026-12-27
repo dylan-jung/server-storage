@@ -9,20 +9,20 @@ import (
 )
 
 type nodeDTO struct {
-	ID          string       `json:"id"`
-	ParentID    string       `json:"parentId"`
-	Name        string       `json:"name"`
-	Kind        string       `json:"kind"`
-	Size        int64        `json:"size"`
-	ContentType string       `json:"contentType,omitempty"`
-	SHA256      string       `json:"sha256,omitempty"`
-	Shares      int          `json:"shares"`
-	Location    string       `json:"location,omitempty"`
-	CreatedAt   int64        `json:"createdAt"`
-	UpdatedAt   int64        `json:"updatedAt"`
-	TrashedAt   *int64       `json:"trashedAt,omitempty"`
-	SealedAt    *int64       `json:"sealedAt,omitempty"`
-	Artifact    *artifactDTO `json:"artifact,omitempty"`
+	ID          string           `json:"id"`
+	ParentID    string           `json:"parentId"`
+	Name        string           `json:"name"`
+	Kind        string           `json:"kind"`
+	Size        int64            `json:"size"`
+	ContentType string           `json:"contentType,omitempty"`
+	SHA256      string           `json:"sha256,omitempty"`
+	Shares      int              `json:"shares"`
+	Location    string           `json:"location,omitempty"`
+	CreatedAt   int64            `json:"createdAt"`
+	UpdatedAt   int64            `json:"updatedAt"`
+	TrashedAt   *int64           `json:"trashedAt,omitempty"`
+	SealedAt    *int64           `json:"sealedAt,omitempty"`
+	Artifact    *artifactSummary `json:"artifact,omitempty"`
 }
 
 func toNode(n domain.Node) nodeDTO {

@@ -9,9 +9,9 @@ import (
 	"github.com/dylan-jung/cabinet/internal/domain"
 )
 
-type Connects struct{ db *sql.DB }
+type ConnectRequests struct{ db *sql.DB }
 
-func (c *Connects) Insert(ctx context.Context, r domain.ConnectRequest) error {
+func (c *ConnectRequests) Insert(ctx context.Context, r domain.ConnectRequest) error {
 	_, err := c.db.ExecContext(ctx, `INSERT INTO connect_requests
 		(id, service, space, access, return_url, code, claim_hash, origin, state, created_at, expires_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -19,7 +19,7 @@ func (c *Connects) Insert(ctx context.Context, r domain.ConnectRequest) error {
 	return mapErr(err)
 }
 
-func (c *Connects) Get(ctx context.Context, id string) (domain.ConnectRequest, error) {
+func (c *ConnectRequests) Get(ctx context.Context, id string) (domain.ConnectRequest, error) {
 	var (
 		r                     domain.ConnectRequest
 		created, expires, ttl int64
@@ -35,7 +35,7 @@ func (c *Connects) Get(ctx context.Context, id string) (domain.ConnectRequest, e
 	return r, nil
 }
 
-func (c *Connects) Decide(ctx context.Context, r domain.ConnectRequest) error {
+func (c *ConnectRequests) Decide(ctx context.Context, r domain.ConnectRequest) error {
 	res, err := c.db.ExecContext(ctx, `UPDATE connect_requests SET state = ?, space_id = ?, granted = ?, token_ttl = ?
 		WHERE id = ? AND state = ?`, r.State, r.SpaceID, r.Granted, r.TokenTTL.Milliseconds(), r.ID, domain.ConnectPending)
 	if err != nil {
@@ -47,7 +47,7 @@ func (c *Connects) Decide(ctx context.Context, r domain.ConnectRequest) error {
 	return nil
 }
 
-func (c *Connects) Claim(ctx context.Context, id string) error {
+func (c *ConnectRequests) Claim(ctx context.Context, id string) error {
 	res, err := c.db.ExecContext(ctx, `UPDATE connect_requests SET state = ? WHERE id = ? AND state = ?`,
 		domain.ConnectClaimed, id, domain.ConnectApproved)
 	if err != nil {
@@ -59,13 +59,13 @@ func (c *Connects) Claim(ctx context.Context, id string) error {
 	return nil
 }
 
-func (c *Connects) Open(ctx context.Context, from string, now time.Time) (all, same int, err error) {
+func (c *ConnectRequests) Open(ctx context.Context, from string, now time.Time) (all, same int, err error) {
 	err = c.db.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(origin = ?), 0) FROM connect_requests
 		WHERE state = ? AND expires_at > ?`, from, domain.ConnectPending, ms(now)).Scan(&all, &same)
 	return all, same, err
 }
 
-func (c *Connects) DeleteBefore(ctx context.Context, t time.Time) error {
+func (c *ConnectRequests) DeleteBefore(ctx context.Context, t time.Time) error {
 	_, err := c.db.ExecContext(ctx, `DELETE FROM connect_requests WHERE expires_at < ?`, ms(t))
 	return err
 }

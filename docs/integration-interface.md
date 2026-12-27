@@ -76,9 +76,10 @@ stored each artifact.
    the working branch; screens not yet.)
 2. Remove the Published page and the seal request; a folder is frozen only
    inside a space.
-3. Words in the code follow this file: `Space` becomes `Connection` with its
-   space, `Bundle` becomes `Artifact`, in the domain first and outward from
-   there.
+3. Words in the code follow this file: `Connection` (with its space) and
+   `Artifact`, from the domain out to the tables and the web app. (Done. The
+   HTTP paths `/api/spaces` and `/api/bundles` and the `"bundles"` key keep
+   their names for now, because clients read them.)
 4. Token policy: record who stored what, then read scope and keeping.
 5. Screens: a proposal on the design canvas first.
 

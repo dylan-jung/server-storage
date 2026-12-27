@@ -25,22 +25,22 @@ const (
 	maxManifest    = 1 << 20
 )
 
-// Bundles freezes files and folders into copies that never change.
-type Bundles struct {
-	Library *Library
-	Bundles port.BundleRepository
-	Refs    port.BlobRefs
-	Blobs   port.BlobStore
-	Secrets port.Secrets
-	Clock   port.Clock
+// Artifacts freezes files and folders into copies that never change.
+type Artifacts struct {
+	Library   *Library
+	Artifacts port.ArtifactRepository
+	Refs      port.BlobRefs
+	Blobs     port.BlobStore
+	Secrets   port.Secrets
+	Clock     port.Clock
 }
 
-type NewBundle struct {
+type NewArtifact struct {
 	Path  []string // from the root of the library
 	Title string
 }
 
-var bundleKinds = map[string][]string{
+var artifactKinds = map[string][]string{
 	"figure": {".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".pdf"},
 	"table":  {".csv", ".tsv", ".xlsx", ".parquet"},
 	"log":    {".log", ".out", ".err"},
@@ -52,7 +52,7 @@ var bundleKinds = map[string][]string{
 
 func guessKind(name string) string {
 	ext := strings.ToLower(path.Ext(name))
-	for kind, exts := range bundleKinds {
+	for kind, exts := range artifactKinds {
 		for _, e := range exts {
 			if e == ext {
 				return kind
@@ -64,34 +64,34 @@ func guessKind(name string) string {
 
 func validKind(v any) bool {
 	s, _ := v.(string)
-	_, ok := bundleKinds[s]
+	_, ok := artifactKinds[s]
 	return ok || s == "other"
 }
 
-// Freeze makes a bundle of what is at the path as it is now. The second
-// result is false when the same content was already frozen and that bundle
+// Freeze makes a artifact of what is at the path as it is now. The second
+// result is false when the same content was already frozen and that artifact
 // is returned instead.
-func (b *Bundles) Freeze(ctx context.Context, p domain.Principal, in NewBundle) (domain.Bundle, bool, error) {
+func (b *Artifacts) Freeze(ctx context.Context, p domain.Principal, in NewArtifact) (domain.Artifact, bool, error) {
 	if !domain.CanPublish(p) {
 		if p.Kind == domain.PrincipalAnonymous {
-			return domain.Bundle{}, false, domain.ErrUnauthenticated
+			return domain.Artifact{}, false, domain.ErrUnauthenticated
 		}
-		return domain.Bundle{}, false, fmt.Errorf("%w: this token may not publish", domain.ErrForbidden)
+		return domain.Artifact{}, false, fmt.Errorf("%w: this token may not publish", domain.ErrForbidden)
 	}
 	if len(in.Path) == 0 {
-		return domain.Bundle{}, false, fmt.Errorf("%w: name a file or folder to publish, not the whole library", domain.ErrInvalid)
+		return domain.Artifact{}, false, fmt.Errorf("%w: name a file or folder to publish, not the whole library", domain.ErrInvalid)
 	}
 	id, err := b.Library.Resolve(ctx, p, domain.RootID, in.Path)
 	if err != nil {
-		return domain.Bundle{}, false, err
+		return domain.Artifact{}, false, err
 	}
 	entries, err := b.Library.Archive(ctx, p, []domain.NodeID{id})
 	if err != nil {
-		return domain.Bundle{}, false, err
+		return domain.Artifact{}, false, err
 	}
 
 	var (
-		files []domain.BundleFile
+		files []domain.ArtifactFile
 		given = map[string]any{}
 		lines []string
 		total int64
@@ -108,18 +108,18 @@ func (b *Bundles) Freeze(ctx context.Context, p domain.Principal, in NewBundle) 
 		lines = append(lines, e.Node.SHA256+"  "+rel+"\n")
 		if rel == ManifestName {
 			if given, err = readManifest(ctx, e); err != nil {
-				return domain.Bundle{}, false, err
+				return domain.Artifact{}, false, err
 			}
 			continue
 		}
-		files = append(files, domain.BundleFile{
+		files = append(files, domain.ArtifactFile{
 			Path: rel, BlobKey: e.Node.BlobKey, Size: e.Node.Size,
 			SHA256: e.Node.SHA256, ContentType: e.Node.ContentType,
 		})
 		total += e.Node.Size
 	}
 	if len(files) == 0 {
-		return domain.Bundle{}, false, fmt.Errorf("%w: there are no files to publish at this path", domain.ErrInvalid)
+		return domain.Artifact{}, false, fmt.Errorf("%w: there are no files to publish at this path", domain.ErrInvalid)
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
 	sort.Strings(lines)
@@ -134,32 +134,32 @@ func (b *Bundles) Freeze(ctx context.Context, p domain.Principal, in NewBundle) 
 	sum := sha256.New()
 	io.WriteString(sum, title+"\n"+strings.Join(lines, ""))
 	digest := hex.EncodeToString(sum.Sum(nil))
-	if same, err := b.Bundles.ByDigest(ctx, digest); err == nil {
+	if same, err := b.Artifacts.ByDigest(ctx, digest); err == nil {
 		return same, false, nil
 	} else if !errors.Is(err, domain.ErrNotFound) {
-		return domain.Bundle{}, false, err
+		return domain.Artifact{}, false, err
 	}
 
 	now := b.Clock.Now()
-	bundle := domain.Bundle{
+	artifact := domain.Artifact{
 		ID: b.Secrets.NewToken(), Title: title, Path: strings.Join(in.Path, "/"), Digest: digest, Node: id,
 		Files: len(files), Bytes: total, CreatedAt: now,
 	}
-	if bundle.Manifest, err = buildManifest(given, bundle, in.Path, files); err != nil {
-		return domain.Bundle{}, false, err
+	if artifact.Manifest, err = buildManifest(given, artifact, in.Path, files); err != nil {
+		return domain.Artifact{}, false, err
 	}
-	if err := b.Bundles.Insert(ctx, bundle, files); err != nil {
+	if err := b.Artifacts.Insert(ctx, artifact, files); err != nil {
 		if errors.Is(err, domain.ErrConflict) { // frozen by someone else just now
-			if same, err := b.Bundles.ByDigest(ctx, digest); err == nil {
+			if same, err := b.Artifacts.ByDigest(ctx, digest); err == nil {
 				return same, false, nil
 			}
 		}
-		return domain.Bundle{}, false, err
+		return domain.Artifact{}, false, err
 	}
 	if err := b.Library.sealInSpace(ctx, id); err != nil {
-		return domain.Bundle{}, false, err
+		return domain.Artifact{}, false, err
 	}
-	return bundle, true, nil
+	return artifact, true, nil
 }
 
 func readManifest(ctx context.Context, e ArchiveEntry) (map[string]any, error) {
@@ -183,7 +183,7 @@ func readManifest(ctx context.Context, e ArchiveEntry) (map[string]any, error) {
 
 // buildManifest completes what the uploader wrote. Fields it does not know
 // are kept as they are; facts about the files come from the files.
-func buildManifest(given map[string]any, b domain.Bundle, from []string, files []domain.BundleFile) ([]byte, error) {
+func buildManifest(given map[string]any, b domain.Artifact, from []string, files []domain.ArtifactFile) ([]byte, error) {
 	m := given
 	described := map[string]map[string]any{}
 	if list, ok := m["files"]; ok {
@@ -244,64 +244,64 @@ func buildManifest(given map[string]any, b domain.Bundle, from []string, files [
 	return json.MarshalIndent(m, "", "  ")
 }
 
-// Get returns a bundle to anyone who has its id. A deleted bundle is
+// Get returns a artifact to anyone who has its id. A deleted artifact is
 // domain.ErrGone, so a reader can tell "removed" from "wrong address".
-func (b *Bundles) Get(ctx context.Context, id string) (domain.Bundle, error) {
-	bundle, err := b.Bundles.Get(ctx, id)
+func (b *Artifacts) Get(ctx context.Context, id string) (domain.Artifact, error) {
+	artifact, err := b.Artifacts.Get(ctx, id)
 	if err != nil {
-		return domain.Bundle{}, err
+		return domain.Artifact{}, err
 	}
-	if bundle.DeletedAt != nil {
-		return domain.Bundle{}, domain.ErrGone
+	if artifact.DeletedAt != nil {
+		return domain.Artifact{}, domain.ErrGone
 	}
-	return bundle, nil
+	return artifact, nil
 }
 
-// Open returns one file of a bundle.
-func (b *Bundles) Open(ctx context.Context, id, name string) (domain.Bundle, domain.BundleFile, OpenFunc, error) {
-	bundle, err := b.Get(ctx, id)
+// Open returns one file of a artifact.
+func (b *Artifacts) Open(ctx context.Context, id, name string) (domain.Artifact, domain.ArtifactFile, OpenFunc, error) {
+	artifact, err := b.Get(ctx, id)
 	if err != nil {
-		return domain.Bundle{}, domain.BundleFile{}, nil, err
+		return domain.Artifact{}, domain.ArtifactFile{}, nil, err
 	}
-	f, err := b.Bundles.File(ctx, id, name)
+	f, err := b.Artifacts.File(ctx, id, name)
 	if err != nil {
-		return domain.Bundle{}, domain.BundleFile{}, nil, err
+		return domain.Artifact{}, domain.ArtifactFile{}, nil, err
 	}
-	return bundle, f, func(ctx context.Context, offset, length int64) (io.ReadCloser, error) {
+	return artifact, f, func(ctx context.Context, offset, length int64) (io.ReadCloser, error) {
 		return b.Blobs.Get(ctx, f.BlobKey, offset, length)
 	}, nil
 }
 
-func (b *Bundles) List(ctx context.Context, p domain.Principal) ([]domain.Bundle, error) {
+func (b *Artifacts) List(ctx context.Context, p domain.Principal) ([]domain.Artifact, error) {
 	if !p.IsAdmin() {
 		return nil, domain.ErrUnauthenticated
 	}
-	all, err := b.Bundles.List(ctx)
+	all, err := b.Artifacts.List(ctx)
 	if err != nil || p.Scope == "" {
 		return all, err
 	}
-	out := []domain.Bundle{}
-	for _, bundle := range all {
-		if chain, err := b.Library.Nodes.Chain(ctx, bundle.Node); err == nil && domain.CanRead(p, chain) {
-			out = append(out, bundle)
+	out := []domain.Artifact{}
+	for _, artifact := range all {
+		if chain, err := b.Library.Nodes.Chain(ctx, artifact.Node); err == nil && domain.CanRead(p, chain) {
+			out = append(out, artifact)
 		}
 	}
 	return out, nil
 }
 
-// Delete removes a bundle for good. Its address answers "gone" from then on.
-func (b *Bundles) Delete(ctx context.Context, p domain.Principal, id string) error {
+// Delete removes a artifact for good. Its address answers "gone" from then on.
+func (b *Artifacts) Delete(ctx context.Context, p domain.Principal, id string) error {
 	if err := requireWrite(p); err != nil {
 		return err
 	}
-	bundle, err := b.Bundles.Get(ctx, id)
+	artifact, err := b.Artifacts.Get(ctx, id)
 	if err != nil {
 		return err
 	}
-	if bundle.DeletedAt != nil {
+	if artifact.DeletedAt != nil {
 		return nil
 	}
-	keys, err := b.Bundles.Delete(ctx, id, b.Clock.Now())
+	keys, err := b.Artifacts.Delete(ctx, id, b.Clock.Now())
 	if err != nil {
 		return err
 	}
