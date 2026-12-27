@@ -26,13 +26,15 @@ export function KeysPage() {
   return (
     <div className="page keys-page">
       <header className="page-head">
-        <h1>Keys</h1>
-        <button className="btn primary" onClick={() => void connect()}><Icon name="plus" /> Connect a service</button>
+        <h1>Settings</h1>
       </header>
-      <p className="meta-line muted">
-        A key lets a program in. Each connected service has its own keys, which work inside its space only.
-        A master key is yours: it does everything you can.
-      </p>
+
+      <div className="settings-head">
+        <h2>Connected services</h2>
+        <span className="sub">Each has its own space and its own keys, which work inside that space only.</span>
+        <span className="grow" />
+        <button className="btn small" onClick={() => void connect()}><Icon name="plus" size={15} /> Connect a service</button>
+      </div>
 
       {list.map((s: Space) => (
         <article key={s.id} className="connection">
@@ -48,6 +50,10 @@ export function KeysPage() {
       ))}
       {spaces.data && list.length === 0 && <p className="sub keys-empty">No service is connected yet.</p>}
 
+      <div className="settings-head">
+        <h2>Master keys</h2>
+        <span className="sub">For your own agent or script. One acts as you everywhere, settings included.</span>
+      </div>
       <MasterKeys />
     </div>
   );
@@ -80,13 +86,8 @@ function MasterKeys() {
 
   return (
     <article className="connection master">
-      <header className="connection-head">
-        <span className="connection-name">Master keys</span>
-        <span className="sub">Act as you everywhere: all files, trash, shared links, connections and their keys.</span>
-      </header>
       <section className="keys" aria-label="Master keys">
         <div className="keys-head">
-          <p className="section-label">For your own agent or script</p>
           <span className="sub">Give one only to something you would hand your login to.</span>
           <span className="grow" />
           {!adding && <button className="btn small primary" onClick={() => setAdding(true)}><Icon name="plus" size={15} /> Add master key</button>}
