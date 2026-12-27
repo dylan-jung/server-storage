@@ -144,7 +144,9 @@ POST   /api/bundles {"path": "project/experiment/run", "title": "..."}   (token)
        -> 201 {"id", "url", "manifestUrl", "sha256", "createdAt", "files", "bytes"}
           200 with the existing bundle when the same content was already frozen
 GET    /api/bundles                 list (token)
-DELETE /api/bundles/<id>            delete for good (token)
+DELETE /api/bundles/<id>[?files]    delete for good: the owner, a master key, or a connection's
+                                    write token for an artifact of its space; ?files also
+                                    moves the folder it was frozen from to the trash
 
 GET    /a/<id>                      the page people open
 GET    /a/<id>/manifest.json        what is in it (schema "labbook-artifact/1")

@@ -663,7 +663,6 @@ func TestSeal(t *testing.T) {
 		"move a file out":       second(w.lib.Update(ctx, admin, fig.ID, Patch{Parent: &other.ID})),
 		"move a file in":        second(w.lib.Update(ctx, admin, loose.ID, Patch{Parent: &sub.ID})),
 		"trash a file inside":   w.lib.Trash(ctx, admin, []domain.NodeID{fig.ID}),
-		"trash by a token":      w.lib.Trash(ctx, token, []domain.NodeID{run.ID}),
 	}
 	if _, err := w.lib.CreateFolder(ctx, admin, sub.ID, "more"); !errors.Is(err, domain.ErrSealed) {
 		t.Errorf("add a folder: %v", err)
