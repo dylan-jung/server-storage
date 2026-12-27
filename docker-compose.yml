@@ -11,6 +11,11 @@ services:
       # first visitor gets the setup page — do not expose the server like that.
       ADMIN_USERNAME: ${ADMIN_USERNAME:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      # Optional: sign people in through an OpenID Connect issuer instead of
+      # the password above. Set both in .env; the address names the one
+      # account that owns this server.
+      SSO_ISSUER: ${SSO_ISSUER:-}
+      SSO_OWNER_EMAIL: ${SSO_OWNER_EMAIL:-}
       # Optional: keep file contents in object storage instead of ./data/blobs.
       # Empty STORAGE_URL keeps files on the volume. For S3, R2 and the like set
       # these three in .env (see README).
