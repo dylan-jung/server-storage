@@ -169,7 +169,7 @@ export const api = {
   describe: (scope: Scope, id: string) => request<Listing>('GET', `${scope.api}/nodes/${id}`),
   search: (q: string) => request<{ results: Node[] }>('GET', `/api/search?q=${encodeURIComponent(q)}`),
   listTokens: () => request<{ tokens: ApiToken[] }>('GET', '/api/tokens'),
-  createToken: (input: { name: string; access: TokenAccess; uploadsBelow?: string; expiresInDays: number }) =>
+  createToken: (input: { name: string; expiresInDays: number }) =>
     request<ApiToken>('POST', '/api/tokens', input),
   revokeToken: (id: string) => request<void>('DELETE', `/api/tokens/${id}`),
   usage: () => request<{ files: number; bytes: number; quota: number }>('GET', '/api/usage'),

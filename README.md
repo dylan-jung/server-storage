@@ -61,9 +61,10 @@ blobs are nameless.
 
 ## For scripts and agents
 
-Create a token on the **API tokens** page and send it as
-`Authorization: Bearer cab_…`. A token can be read-only and can expire; tokens
-cannot create other tokens. Files are addressed by path:
+Make a key on the **Keys** page and send it as
+`Authorization: Bearer cab_…`. That page lists every key: each connected
+service with its own keys, and the master keys, which act as you. A key can
+expire; master keys are made only from a login. Files are addressed by path:
 
 | Request | Does |
 | --- | --- |
@@ -116,11 +117,12 @@ there as one whole is an **artifact**: a folder frozen at an address, shown
 with its title, description and a few values.
 
 Connect a service on the Files page, then add tokens in the space's settings.
-A space can hold several tokens, each with its own rights (`read`, `publish`
-or `issue`) and expiry. A token of a space reads, searches and freezes inside
-that space only and never changes or deletes anything; new artifacts arrive
-through upload tickets. These tokens are managed with their space and do not
-appear on the API tokens page, which holds your own.
+A space can hold several keys, each with its own rights (`read`, `publish`,
+`issue` or `write`) and expiry. A key of a space works inside that space
+only; up to `issue` it never changes or deletes anything and new artifacts
+arrive through upload tickets, while `write` may also change and delete
+there. The keys are shown at the top of the space and, for all connections
+together, on the Keys page.
 
 | Request (owner's login) | Does |
 | --- | --- |
