@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent, type Mo
 import { api, archiveUrl, contentUrl, mainScope, sharePageUrl, upload, ApiError, type Artifact, type Conflict, type Node, type Space } from './api';
 import { NotFound } from './App';
 import { MoveDialog, ShareDialog } from './dialogs';
-import { SpaceDialog } from './Spaces';
+import { ConnectionKeys } from './Spaces';
 import { ask, EmptyState, FileIcon, Icon, Link, Menu, MenuButton, navigate, toast, useLoad, type MenuItem } from './ui';
 import { copyLink, describeShare } from './dialogs';
 import { errorMessage, formatDate, formatSize, isEditable, kindLabel, kindOf } from './util';
@@ -44,7 +44,6 @@ export function Browser({ folderId, onChange }: { folderId: string; onChange: ()
   const [moving, setMoving] = useState<Node[] | null>(null);
   const [peek, setPeek] = useState<string | null>(null);
   const spaces = useLoad(() => (folderId === 'root' ? api.listSpaces().then((r) => r.spaces) : Promise.resolve([] as Space[])), [folderId]);
-  const [settings, setSettings] = useState<Space | null>(null);
   const busy = useRef(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const dirInput = useRef<HTMLInputElement>(null);
@@ -226,7 +225,8 @@ export function Browser({ folderId, onChange }: { folderId: string; onChange: ()
     const name = await ask.prompt({ title: 'Connect a service', label: 'Name of the service (it becomes the name of its space)', confirm: 'Create space' });
     if (!name) return;
     try {
-      setSettings(await api.createSpace(name, 0));
+      // Go straight into the new space: its keys are the next thing to make.
+      navigate(folderHref((await api.createSpace(name, 0)).rootId));
     } catch (err) {
       toast(errorMessage(err), 'error');
     }
@@ -364,7 +364,6 @@ export function Browser({ folderId, onChange }: { folderId: string; onChange: ()
             <button className={view === 'grid' ? 'on' : ''} onClick={() => setViewMode('grid')} aria-label="Grid view"><Icon name="grid" /></button>
           </div>
           {space && <span className="space-note">Filled by {space.name}. Here you look and delete.</span>}
-          {space && <button className="btn" onClick={() => setSettings(space)}>Space settings</button>}
           {!space && <MenuButton className="btn" label="Create" items={[
             { label: 'New folder', icon: 'folder', onSelect: () => void newFolder() },
             { label: 'New markdown file', icon: 'edit', onSelect: () => void newMarkdown() },
@@ -383,6 +382,8 @@ export function Browser({ folderId, onChange }: { folderId: string; onChange: ()
 
       <div className="split">
       <div className="split-main">
+      {space && folder.id === space.rootId && !q && <ConnectionKeys space={space} onChange={reload} />}
+      {space && folder.id === space.rootId && !q && <p className="section-label">Stored here</p>}
       {folder.id === 'root' && !q && (spaces.data?.length ?? 0) > 0 && <p className="section-label">My files</p>}
       {rows.length === 0 ? (
         q ? (
@@ -486,7 +487,6 @@ export function Browser({ folderId, onChange }: { folderId: string; onChange: ()
         : <Peek node={peeked} onClose={() => setPeek(null)} onShare={() => setSharing(peeked)} />
       )}
       </div>
-      {settings && <SpaceDialog space={settings} onClose={() => { setSettings(null); reload(); }} />}
       <p className="foot-line">{q ? `${rows.length} result${rows.length === 1 ? '' : 's'} for "${q}"` : summary}</p>
 
       {dragging && <div className="drop-hint"><Icon name="upload" size={28} /> Drop to upload into "{folder.id === 'root' ? 'My files' : folder.name}"</div>}

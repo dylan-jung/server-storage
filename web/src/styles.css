@@ -608,3 +608,32 @@ kbd { font-family: var(--mono); font-size: 0.7rem; padding: 0 0.3em; border: 1px
 .connect-card .facts { grid-template-columns: 84px minmax(0, 1fr); }
 .connect-code { margin: 0; padding: 0.7rem; text-align: center; font-family: var(--mono); font-size: 1.5rem; letter-spacing: 0.12em; border: 1px solid var(--rule-strong); border-radius: 6px; }
 .connect-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
+
+/* Keys: listed in plain sight with the connection they belong to */
+.keys { display: grid; gap: 0.6rem; margin-bottom: 1.5rem; }
+.keys-head { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+.keys-head .grow { flex: 1; }
+.keys-limit { display: inline-flex; align-items: center; gap: 0.4rem; }
+.keys-limit .input { width: 90px; height: 30px; }
+.key-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--rule); border-radius: 8px; }
+.key-list li { display: grid; grid-template-columns: minmax(120px, 1.2fr) minmax(0, 1.4fr) 130px 130px auto; gap: 0.75rem; align-items: center; padding: 0.55rem 0.8rem; }
+.key-list li + li { border-top: 1px solid var(--rule); }
+.key-list li.dim { opacity: 0.55; }
+.key-name { display: inline-flex; align-items: center; gap: 0.5rem; min-width: 0; }
+.key-name strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.key-level { font-size: 0.85rem; color: var(--ink-2); }
+.key-when { font-family: var(--mono); font-size: 0.75rem; color: var(--ink-3); white-space: nowrap; }
+.keys-add { display: grid; grid-template-columns: 1.4fr 1.4fr 1fr auto; gap: 0.75rem; align-items: end; padding: 0.9rem; border: 1px solid var(--rule-strong); border-radius: 8px; }
+.keys-add-actions { display: flex; gap: 0.5rem; }
+.keys-add-note { grid-column: 1 / -1; margin: 0; }
+.keys-empty { margin: 0; padding: 0.8rem; border: 1px dashed var(--rule-strong); border-radius: 8px; }
+.connection { margin-top: 1.75rem; padding-top: 1.25rem; border-top: 1px solid var(--rule-strong); }
+.connection-head { display: flex; align-items: baseline; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.9rem; }
+.connection-name { font-size: 1.05rem; font-weight: 650; }
+.connection .keys { margin-bottom: 0; }
+@media (max-width: 760px) {
+  .key-list li { grid-template-columns: minmax(0, 1fr) auto; }
+  .key-list .key-level, .key-list .key-when { grid-column: 1; }
+  .key-list li .btn { grid-column: 2; grid-row: 1; }
+  .keys-add { grid-template-columns: 1fr; }
+}

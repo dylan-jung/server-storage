@@ -4,7 +4,7 @@ import { Browser } from './Browser';
 import { FileView } from './FileView';
 import { Editor } from './Editor';
 import { TrashPage, SharesPage } from './Admin';
-import { TokensPage } from './Tokens';
+import { KeysPage } from './Tokens';
 import { ArtifactPage } from './Artifacts';
 import { SharePage } from './SharePage';
 import { ConnectPage } from './Connect';
@@ -63,10 +63,10 @@ function AdminApp({ path }: { path: string }) {
   else if (m?.[1] === 'e') page = <Editor id={m[2]} />;
   else if (path === '/shares') page = <SharesPage />;
   else if (path === '/trash') page = <TrashPage onChange={usage.reload} />;
-  else if (path === '/tokens') page = <TokensPage />;
+  else if (path === '/keys' || path === '/tokens') page = <KeysPage />;
   else page = <NotFound />;
 
-  const section = path === '/shares' ? 'shares' : path === '/trash' ? 'trash' : path === '/tokens' ? 'tokens' : 'files';
+  const section = path === '/shares' ? 'shares' : path === '/trash' ? 'trash' : path === '/keys' || path === '/tokens' ? 'keys' : 'files';
   const nav = (to: string, key: string, icon: IconName, label: string) => (
     <Link to={to} className={`nav-item${section === key ? ' active' : ''}`}>
       <Icon name={icon} />
@@ -82,7 +82,7 @@ function AdminApp({ path }: { path: string }) {
           {nav('/', 'files', 'files', 'My files')}
           {nav('/shares', 'shares', 'link', 'Shared links')}
           {nav('/trash', 'trash', 'trash', 'Trash')}
-          {nav('/tokens', 'tokens', 'key', 'API tokens')}
+          {nav('/keys', 'keys', 'key', 'Keys')}
         </nav>
         <span className="grow" />
         {usage.data && <UsageMeter {...usage.data} />}

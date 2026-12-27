@@ -1,147 +1,121 @@
 import { useState, type FormEvent } from 'react';
-import { api, type ApiToken, type TokenAccess } from './api';
-import { ask, Dialog, EmptyState, Icon, toast, useLoad } from './ui';
-import { copyText, errorMessage, formatDate } from './util';
+import { api, type ApiToken, type Space } from './api';
+import { ConnectionKeys, confirmRevoke, EXPIRY, FreshKey, KeyRow } from './Spaces';
+import { ask, Icon, Link, toast, useLoad } from './ui';
+import { errorMessage, formatSize } from './util';
 
-/** Credentials for scripts and agents: made here, shown once, revocable. */
-export function TokensPage() {
+const folderHref = (id: string) => `/f/${id}`;
+
+/** Every key there is, on one page: each connection with its keys, and the
+ *  master keys that act as the owner. */
+export function KeysPage() {
+  const spaces = useLoad(api.listSpaces, []);
+  const list = spaces.data?.spaces ?? [];
+
+  const connect = async () => {
+    const name = await ask.prompt({ title: 'Connect a service', label: 'Name of the service (it becomes the name of its space)', confirm: 'Connect' });
+    if (!name) return;
+    try {
+      await api.createSpace(name, 0);
+    } catch (err) {
+      toast(errorMessage(err), 'error');
+    }
+    spaces.reload();
+  };
+
+  return (
+    <div className="page keys-page">
+      <header className="page-head">
+        <h1>Keys</h1>
+        <button className="btn primary" onClick={() => void connect()}><Icon name="plus" /> Connect a service</button>
+      </header>
+      <p className="meta-line muted">
+        A key lets a program in. Each connected service has its own keys, which work inside its space only.
+        A master key is yours: it does everything you can.
+      </p>
+
+      {list.map((s: Space) => (
+        <article key={s.id} className="connection">
+          <header className="connection-head">
+            <Link to={folderHref(s.rootId)} className="connection-name">{s.name}</Link>
+            <span className="sub">
+              {s.artifacts} {s.artifacts === 1 ? 'artifact' : 'artifacts'} · {formatSize(s.usedBytes)}
+              {s.quotaBytes > 0 && ` of ${formatSize(s.quotaBytes)}`}
+            </span>
+          </header>
+          <ConnectionKeys space={s} onChange={spaces.reload} />
+        </article>
+      ))}
+      {spaces.data && list.length === 0 && <p className="sub keys-empty">No service is connected yet.</p>}
+
+      <MasterKeys />
+    </div>
+  );
+}
+
+function MasterKeys() {
   const tokens = useLoad(api.listTokens, []);
   const items = tokens.data?.tokens ?? [];
-  const [creating, setCreating] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [name, setName] = useState('');
+  const [days, setDays] = useState(0);
   const [fresh, setFresh] = useState<ApiToken | null>(null);
 
-  const revoke = async (t: ApiToken) => {
-    const ok = await ask.confirm({
-      title: `Revoke "${t.name}"?`,
-      message: 'Anything using this token stops working right away.',
-      confirm: 'Revoke',
-      danger: true,
-    });
-    if (!ok) return;
+  const add = async (e: FormEvent) => {
+    e.preventDefault();
     try {
-      await api.revokeToken(t.id);
-      toast('Token revoked', 'success');
+      setFresh(await api.createToken({ name, expiresInDays: days }));
+      setName('');
+      setAdding(false);
     } catch (err) {
       toast(errorMessage(err), 'error');
     }
     tokens.reload();
   };
-
-  return (
-    <div className="page">
-      <header className="page-head">
-        <h1>API tokens</h1>
-        <button className="btn primary" onClick={() => setCreating(true)}><Icon name="plus" /> New token</button>
-      </header>
-      <p className="meta-line muted">
-        Your own tokens, for your scripts and agents: they reach the whole library. Send one as <code>Authorization: Bearer …</code>.
-        {' '}A connected service does not get one of these; its tokens live in its space, under Connected services on the Files page.
-      </p>
-      {tokens.data && items.length === 0 ? (
-        <EmptyState icon="key" title="No tokens yet">Create one for each program that needs access, so each can be revoked alone.</EmptyState>
-      ) : (
-        <table className="files">
-          <thead>
-            <tr><th>Name</th><th>Access</th><th className="date">Last used</th><th className="date">Expires</th><th className="actions" /></tr>
-          </thead>
-          <tbody>
-            {items.map((t) => (
-              <tr key={t.id} className={t.expired ? 'dim' : ''}>
-                <td><span className="name-text"><span>{t.name}</span><span className="sub">created {formatDate(t.createdAt)}</span></span></td>
-                <td>{ACCESS[t.access]}{t.access === 'issue' && <span className="sub"> into {t.uploadsBelow ? `${t.uploadsBelow}/` : 'any folder'}</span>}</td>
-                <td className="date">{t.lastUsedAt ? formatDate(t.lastUsedAt) : 'never'}</td>
-                <td className="date">{t.expired ? 'expired' : t.expiresAt ? new Date(t.expiresAt).toLocaleDateString() : 'never'}</td>
-                <td className="actions">
-                  <button className="icon-btn danger" aria-label={`Revoke ${t.name}`} onClick={() => void revoke(t)}><Icon name="trash" /></button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-      {creating && (
-        <CreateToken
-          onClose={() => setCreating(false)}
-          onCreated={(t) => {
-            setCreating(false);
-            setFresh(t);
-            tokens.reload();
-          }}
-        />
-      )}
-      {fresh && (
-        <Dialog title="Copy your token now" onClose={() => setFresh(null)} wide>
-          <p className="muted">This is the only time it is shown. If you lose it, revoke it and make a new one.</p>
-          <code className="secret">{fresh.token}</code>
-          <div className="dialog-actions">
-            <button className="btn" onClick={async () => toast((await copyText(fresh.token ?? '')) ? 'Token copied' : 'Could not copy', 'success')}>
-              <Icon name="copy" /> Copy
-            </button>
-            <button className="btn primary" onClick={() => setFresh(null)}>Done</button>
-          </div>
-        </Dialog>
-      )}
-    </div>
-  );
-}
-
-const ACCESS: Record<TokenAccess, string> = {
-  write: 'Read and write',
-  issue: 'Read, publish and accept uploads',
-  publish: 'Read and publish',
-  read: 'Read only',
-};
-
-function CreateToken({ onClose, onCreated }: { onClose: () => void; onCreated: (t: ApiToken) => void }) {
-  const [name, setName] = useState('');
-  const [access, setAccess] = useState<TokenAccess>('write');
-  const [below, setBelow] = useState('');
-  const [days, setDays] = useState(0);
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    try {
-      onCreated(await api.createToken({ name, access, uploadsBelow: below, expiresInDays: days }));
-    } catch (err) {
-      toast(errorMessage(err), 'error');
-    }
+  const revoke = async (k: ApiToken) => {
+    if (!(await confirmRevoke(k))) return;
+    if (fresh?.id === k.id) setFresh(null);
+    tokens.reload();
   };
+
   return (
-    <Dialog title="New API token" onClose={onClose}>
-      <form className="form" onSubmit={submit}>
-        <label className="field">
-          <span>Name</span>
-          <input className="input" placeholder="What will use it, e.g. backup script" value={name} onChange={(e) => setName(e.target.value)} required maxLength={100} autoFocus />
-        </label>
-        <div className="form-row">
-          <label className="field">
-            <span>Access</span>
-            <select className="input" value={access} onChange={(e) => setAccess(e.target.value as TokenAccess)}>
-              {(Object.keys(ACCESS) as TokenAccess[]).filter((a) => a !== 'issue').map((a) => <option key={a} value={a}>{ACCESS[a]}</option>)}
-            </select>
-          </label>
-          <label className="field">
-            <span>Expires</span>
-            <select className="input" value={days} onChange={(e) => setDays(Number(e.target.value))}>
-              <option value={0}>Never</option>
-              <option value={7}>In 7 days</option>
-              <option value={30}>In 30 days</option>
-              <option value={90}>In 90 days</option>
-              <option value={365}>In 1 year</option>
-            </select>
-          </label>
+    <article className="connection master">
+      <header className="connection-head">
+        <span className="connection-name">Master keys</span>
+        <span className="sub">Act as you everywhere: all files, trash, shared links, connections and their keys.</span>
+      </header>
+      <section className="keys" aria-label="Master keys">
+        <div className="keys-head">
+          <p className="section-label">For your own agent or script</p>
+          <span className="sub">Give one only to something you would hand your login to.</span>
+          <span className="grow" />
+          {!adding && <button className="btn small primary" onClick={() => setAdding(true)}><Icon name="plus" size={15} /> Add master key</button>}
         </div>
-        {access === 'issue' && (
-          <label className="field">
-            <span>Accept uploads only below this folder</span>
-            <input className="input mono" placeholder="labbook" value={below} onChange={(e) => setBelow(e.target.value)} required />
-            <span className="sub">Whoever holds this token can let others add new files there and publish them. It cannot change or delete anything.</span>
-          </label>
+        {fresh?.token && <FreshKey k={fresh} onDone={() => setFresh(null)} />}
+        {adding && (
+          <form className="keys-add" onSubmit={add}>
+            <label className="field">
+              <span>Key for</span>
+              <input className="input" placeholder="e.g. my agent" value={name} onChange={(e) => setName(e.target.value)} required maxLength={100} autoFocus />
+            </label>
+            <label className="field">
+              <span>Expires</span>
+              <select className="input" value={days} onChange={(e) => setDays(Number(e.target.value))}>
+                {EXPIRY.map(([d, label]) => <option key={d} value={d}>{label}</option>)}
+              </select>
+            </label>
+            <div className="keys-add-actions">
+              <button type="button" className="btn" onClick={() => setAdding(false)}>Cancel</button>
+              <button type="submit" className="btn primary">Make key</button>
+            </div>
+          </form>
         )}
-        <div className="dialog-actions">
-          <button type="button" className="btn" onClick={onClose}>Cancel</button>
-          <button className="btn primary">Create token</button>
-        </div>
-      </form>
-    </Dialog>
+        {items.length > 0 ? (
+          <ul className="key-list">
+            {items.map((k) => <KeyRow key={k.id} k={k} level="Everything" onRevoke={() => void revoke(k)} />)}
+          </ul>
+        ) : tokens.data && !adding && <p className="sub keys-empty">No master key.</p>}
+      </section>
+    </article>
   );
 }
