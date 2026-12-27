@@ -113,12 +113,12 @@ func (u *Uploads) Put(ctx context.Context, secret string, path []string, content
 }
 
 // Finish freezes what was uploaded and closes the ticket.
-func (u *Uploads) Finish(ctx context.Context, secret, title string) (domain.Artifact, error) {
+func (u *Uploads) Finish(ctx context.Context, secret, title string, belongs []domain.Belonging) (domain.Artifact, error) {
 	t, err := u.open(ctx, secret)
 	if err != nil {
 		return domain.Artifact{}, err
 	}
-	b, _, err := u.Artifacts.Freeze(ctx, system, NewArtifact{Path: strings.Split(t.Path, "/"), Title: title})
+	b, _, err := u.Artifacts.Freeze(ctx, system, NewArtifact{Path: strings.Split(t.Path, "/"), Title: title, Context: belongs})
 	if err != nil {
 		return domain.Artifact{}, err
 	}

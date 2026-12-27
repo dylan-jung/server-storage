@@ -29,6 +29,8 @@ export interface Artifact {
   files: number;
   bytes: number;
   createdAt: number;
+  /** What it belongs to in the service that stored it: a project, a note. */
+  context?: { kind: string; id: string; name: string }[];
 }
 
 /** The part of the library one connected service fills. */

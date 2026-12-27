@@ -115,6 +115,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/connect/requests/{id}/token", s.connectClaim)
 	mux.HandleFunc("GET /api/bundles", s.user(s.listArtifacts))
 	mux.HandleFunc("POST /api/bundles", s.user(s.createArtifact))
+	mux.HandleFunc("PATCH /api/bundles/{id}", s.user(s.describeArtifact))
 	mux.HandleFunc("DELETE /api/bundles/{id}", s.user(s.deleteArtifact))
 	mux.HandleFunc("GET /a/{id}", s.artifactPage)
 	mux.HandleFunc("GET /a/{id}/manifest.json", s.artifactManifest)

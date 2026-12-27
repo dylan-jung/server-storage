@@ -416,6 +416,7 @@ export function Browser({ folderId, onChange }: { folderId: string; onChange: ()
                     {n.artifact ? <span className="artifact-icon"><Icon name="box" size={18} /></span> : <FileIcon node={n} thumb={contentUrl(mainScope, n.id)} />}
                     <span className="name-text">
                       <span className={n.artifact ? 'artifact-title' : ''}>{n.artifact?.title ?? n.name}</span>
+                      {n.artifact?.context?.length ? <span className="sub one-line">{n.artifact.context.map((c) => c.name || c.id).join(' · ')}</span> : null}
                       {n.artifact?.description && <span className="sub one-line">{n.artifact.description}</span>}
                       {n.artifact && (
                         <span className="artifact-values">
@@ -561,6 +562,7 @@ function ArtifactPeek({ node, artifact, onClose, onDelete }: { node: Node; artif
         {artifact.description && <p className="artifact-peek-desc">{artifact.description}</p>}
       </div>
       <dl className="facts">
+        {artifact.context?.map((c) => <Fragment key={c.kind + c.id}><dt>{c.kind}</dt><dd>{c.name || c.id}</dd></Fragment>)}
         {valuesOf(artifact).map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd>{String(v)}</dd></Fragment>)}
         <dt>Files</dt><dd>{artifact.files} · {formatSize(artifact.bytes)}</dd>
         <dt>Stored</dt><dd>{new Date(artifact.createdAt).toLocaleString()}</dd>

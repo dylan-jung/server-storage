@@ -143,6 +143,7 @@ var migrations = []string{
 	CREATE UNIQUE INDEX artifacts_digest ON artifacts(digest) WHERE deleted_at IS NULL;
 	CREATE INDEX artifacts_node ON artifacts(node);
 	CREATE INDEX artifact_files_blob ON artifact_files(blob_key);`,
+	`ALTER TABLE artifacts ADD COLUMN context TEXT NOT NULL DEFAULT '[]';`,
 }
 
 type DB struct {

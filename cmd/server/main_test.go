@@ -885,8 +885,48 @@ func TestSpaces(t *testing.T) {
 	if res, body := bot.do("PUT", put+"manifest.json", strings.NewReader(manifest)); res.StatusCode != 201 {
 		t.Fatalf("manifest = %d %s", res.StatusCode, body)
 	}
-	if code, out := post(put+"finish", map[string]any{"title": "Run one"}); code != 201 {
-		t.Fatalf("finish = %d %v", code, out)
+	belongs := []map[string]string{{"kind": "project", "id": "p_1", "name": "Vision"}, {"kind": "note", "id": "n_1", "name": "First try"}}
+	code, frozen := post(put+"finish", map[string]any{"title": "Run one", "context": belongs})
+	if code != 201 {
+		t.Fatalf("finish = %d %v", code, frozen)
+	}
+	// What it belongs to is kept beside the content, found by id, and can be
+	// corrected without touching the content or the address.
+	if c := frozen["context"].([]any); len(c) != 2 || c[1].(map[string]any)["name"] != "First try" {
+		t.Errorf("context after freezing = %v", frozen["context"])
+	}
+	listed := func(query, token string) []any {
+		t.Helper()
+		res, body := bot.do("GET", "/api/bundles"+query, nil, "Authorization", token)
+		var out map[string]any
+		json.Unmarshal(body, &out)
+		if res.StatusCode != 200 {
+			t.Fatalf("list%s = %d %s", query, res.StatusCode, body)
+		}
+		return out["bundles"].([]any)
+	}
+	if len(listed("?context=n_1", auth)) != 1 || len(listed("?context=p_1", reader)) != 1 || len(listed("?context=nope", auth)) != 0 {
+		t.Error("finding artifacts by what they belong to")
+	}
+	renamed := `{"context":[{"kind":"project","id":"p_2","name":"Language"},{"kind":"note","id":"n_1","name":"Second try"}]}`
+	patch := func(token, body string) int {
+		res, _ := bot.do("PATCH", "/api/bundles/"+frozen["id"].(string), strings.NewReader(body), "Content-Type", "application/json", "Authorization", token)
+		return res.StatusCode
+	}
+	if got := patch(reader, renamed); got != 403 {
+		t.Errorf("a read token correcting the context = %d", got)
+	}
+	if got := patch(auth, `{"context":[{"kind":"project","name":"no id"}]}`); got != 400 {
+		t.Errorf("a context entry without an id = %d", got)
+	}
+	if got := patch(auth, renamed); got != 200 {
+		t.Errorf("the connection correcting the context = %d", got)
+	}
+	if len(listed("?context=p_1", auth)) != 0 || len(listed("?context=p_2", auth)) != 1 {
+		t.Error("the note moved to another project, but the list did not follow")
+	}
+	if res, body := bot.do("GET", "/a/"+frozen["id"].(string)+"/manifest.json", nil); res.StatusCode != 200 || strings.Contains(string(body), "Second try") {
+		t.Errorf("the frozen manifest must not change: %d %s", res.StatusCode, body)
 	}
 
 	spaces := admin.json("GET", "/api/spaces", nil, 200)["spaces"].([]any)
