@@ -13,7 +13,7 @@ Python 3.9+ and nothing else. It reads two environment variables:
 
 If they are not set it uses what `login` saved in
 `~/.config/cabinet/config.json`. If neither exists, ask the user to make
-a key on the server's "Keys" page and to run
+a key on the server's "Settings" page and to run
 `python scripts/cabinet.py login <server address>` themselves (it asks
 for the token without showing it). Never print the token or write it into a
 file you commit.

@@ -63,10 +63,10 @@ function AdminApp({ path }: { path: string }) {
   else if (m?.[1] === 'e') page = <Editor id={m[2]} />;
   else if (path === '/shares') page = <SharesPage />;
   else if (path === '/trash') page = <TrashPage onChange={usage.reload} />;
-  else if (path === '/keys' || path === '/tokens') page = <KeysPage />;
+  else if (['/settings', '/keys', '/tokens'].includes(path)) page = <KeysPage />;
   else page = <NotFound />;
 
-  const section = path === '/shares' ? 'shares' : path === '/trash' ? 'trash' : path === '/keys' || path === '/tokens' ? 'keys' : 'files';
+  const section = path === '/shares' ? 'shares' : path === '/trash' ? 'trash' : ['/settings', '/keys', '/tokens'].includes(path) ? 'keys' : 'files';
   const nav = (to: string, key: string, icon: IconName, label: string) => (
     <Link to={to} className={`nav-item${section === key ? ' active' : ''}`}>
       <Icon name={icon} />
@@ -82,10 +82,10 @@ function AdminApp({ path }: { path: string }) {
           {nav('/', 'files', 'files', 'My files')}
           {nav('/shares', 'shares', 'link', 'Shared links')}
           {nav('/trash', 'trash', 'trash', 'Trash')}
-          {nav('/keys', 'keys', 'key', 'Keys')}
         </nav>
         <span className="grow" />
         {usage.data && <UsageMeter {...usage.data} />}
+        {nav('/settings', 'keys', 'sliders', 'Settings')}
         <button
           className="nav-item"
           onClick={async () => {

@@ -61,7 +61,7 @@ blobs are nameless.
 
 ## For scripts and agents
 
-Make a key on the **Keys** page and send it as
+Make a key on the **Settings** page and send it as
 `Authorization: Bearer cab_…`. That page lists every key: each connected
 service with its own keys, and the master keys, which act as you. A key can
 expire; master keys are made only from a login. Files are addressed by path:
@@ -122,7 +122,7 @@ A space can hold several keys, each with its own rights (`read`, `publish`,
 only; up to `issue` it never changes or deletes anything and new artifacts
 arrive through upload tickets, while `write` may also change and delete
 there. The keys are shown at the top of the space and, for all connections
-together, on the Keys page.
+together, on the Settings page.
 
 | Request (owner's login) | Does |
 | --- | --- |
