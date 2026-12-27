@@ -20,14 +20,14 @@ const (
 )
 
 // Uploads hands out tickets: short-lived permissions to add new files to
-// one new folder and freeze them into a bundle, and nothing else. A ticket
+// one new folder and freeze them into a artifact, and nothing else. A ticket
 // lets a program upload without holding a lasting credential.
 type Uploads struct {
-	Library *Library
-	Bundles *Bundles
-	Tickets port.TicketRepository
-	Secrets port.Secrets
-	Clock   port.Clock
+	Library   *Library
+	Artifacts *Artifacts
+	Tickets   port.TicketRepository
+	Secrets   port.Secrets
+	Clock     port.Clock
 }
 
 // system acts for a ticket holder. Every use below is confined to the
@@ -56,7 +56,7 @@ func (u *Uploads) Issue(ctx context.Context, p domain.Principal, path []string, 
 	case ttl < 0 || ttl > MaxTicketTTL:
 		return domain.UploadTicket{}, "", fmt.Errorf("%w: an upload may stay open for at most %s", domain.ErrInvalid, MaxTicketTTL)
 	}
-	// A ticket ends in a public bundle of everything in its folder, so the
+	// A ticket ends in a public artifact of everything in its folder, so the
 	// folder must start empty: otherwise it could publish files it never sent.
 	parent, err := u.Library.EnsureFolders(ctx, system, domain.RootID, path[:len(path)-1])
 	if err != nil {
@@ -113,14 +113,14 @@ func (u *Uploads) Put(ctx context.Context, secret string, path []string, content
 }
 
 // Finish freezes what was uploaded and closes the ticket.
-func (u *Uploads) Finish(ctx context.Context, secret, title string) (domain.Bundle, error) {
+func (u *Uploads) Finish(ctx context.Context, secret, title string) (domain.Artifact, error) {
 	t, err := u.open(ctx, secret)
 	if err != nil {
-		return domain.Bundle{}, err
+		return domain.Artifact{}, err
 	}
-	b, _, err := u.Bundles.Freeze(ctx, system, NewBundle{Path: strings.Split(t.Path, "/"), Title: title})
+	b, _, err := u.Artifacts.Freeze(ctx, system, NewArtifact{Path: strings.Split(t.Path, "/"), Title: title})
 	if err != nil {
-		return domain.Bundle{}, err
+		return domain.Artifact{}, err
 	}
 	return b, u.Tickets.Finish(ctx, t.ID, u.Clock.Now())
 }

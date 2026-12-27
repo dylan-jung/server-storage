@@ -12,7 +12,7 @@ import (
 	"github.com/dylan-jung/cabinet/internal/usecase"
 )
 
-type bundleDTO struct {
+type artifactDTO struct {
 	ID          string `json:"id"`
 	URL         string `json:"url"`
 	ManifestURL string `json:"manifestUrl"`
@@ -24,20 +24,20 @@ type bundleDTO struct {
 	Path        string `json:"path"`
 }
 
-func (s *Server) toBundle(r *http.Request, b domain.Bundle) bundleDTO {
+func (s *Server) toArtifact(r *http.Request, b domain.Artifact) artifactDTO {
 	scheme := "http"
 	if s.secure(r) {
 		scheme = "https"
 	}
 	base := scheme + "://" + r.Host + "/a/" + b.ID
-	return bundleDTO{
+	return artifactDTO{
 		ID: b.ID, URL: base, ManifestURL: base + "/" + usecase.ManifestName, SHA256: b.Digest,
 		CreatedAt: b.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"), Files: b.Files, Bytes: b.Bytes,
 		Title: b.Title, Path: b.Path,
 	}
 }
 
-func (s *Server) createBundle(w http.ResponseWriter, r *http.Request, p domain.Principal) {
+func (s *Server) createArtifact(w http.ResponseWriter, r *http.Request, p domain.Principal) {
 	var in struct {
 		Path  string `json:"path"`
 		Title string `json:"title"`
@@ -51,7 +51,7 @@ func (s *Server) createBundle(w http.ResponseWriter, r *http.Request, p domain.P
 			names = append(names, part)
 		}
 	}
-	b, created, err := s.Bundles.Freeze(r.Context(), p, usecase.NewBundle{Path: names, Title: in.Title})
+	b, created, err := s.Artifacts.Freeze(r.Context(), p, usecase.NewArtifact{Path: names, Title: in.Title})
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -60,31 +60,31 @@ func (s *Server) createBundle(w http.ResponseWriter, r *http.Request, p domain.P
 	if created {
 		status = http.StatusCreated
 	}
-	writeJSON(w, status, s.toBundle(r, b))
+	writeJSON(w, status, s.toArtifact(r, b))
 }
 
-func (s *Server) listBundles(w http.ResponseWriter, r *http.Request, p domain.Principal) {
-	bundles, err := s.Bundles.List(r.Context(), p)
+func (s *Server) listArtifacts(w http.ResponseWriter, r *http.Request, p domain.Principal) {
+	artifacts, err := s.Artifacts.List(r.Context(), p)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	out := make([]bundleDTO, len(bundles))
-	for i, b := range bundles {
-		out[i] = s.toBundle(r, b)
+	out := make([]artifactDTO, len(artifacts))
+	for i, b := range artifacts {
+		out[i] = s.toArtifact(r, b)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"bundles": out})
 }
 
-func (s *Server) deleteBundle(w http.ResponseWriter, r *http.Request, p domain.Principal) {
-	if err := s.Bundles.Delete(r.Context(), p, r.PathValue("id")); err != nil {
+func (s *Server) deleteArtifact(w http.ResponseWriter, r *http.Request, p domain.Principal) {
+	if err := s.Artifacts.Delete(r.Context(), p, r.PathValue("id")); err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// A bundle never changes and its id is the only credential, so any site may
+// A artifact never changes and its id is the only credential, so any site may
 // read it and any cache may keep it for good.
 func openToAll(w http.ResponseWriter) {
 	h := w.Header()
@@ -95,14 +95,14 @@ func openToAll(w http.ResponseWriter) {
 	h.Set("Access-Control-Max-Age", "86400")
 }
 
-func (s *Server) bundlePreflight(w http.ResponseWriter, r *http.Request) {
+func (s *Server) artifactPreflight(w http.ResponseWriter, r *http.Request) {
 	openToAll(w)
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Server) bundleManifest(w http.ResponseWriter, r *http.Request) {
+func (s *Server) artifactManifest(w http.ResponseWriter, r *http.Request) {
 	openToAll(w)
-	b, err := s.Bundles.Get(r.Context(), r.PathValue("id"))
+	b, err := s.Artifacts.Get(r.Context(), r.PathValue("id"))
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -115,9 +115,9 @@ func (s *Server) bundleManifest(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, "", b.CreatedAt, strings.NewReader(string(b.Manifest)))
 }
 
-func (s *Server) bundleRaw(w http.ResponseWriter, r *http.Request) {
+func (s *Server) artifactRaw(w http.ResponseWriter, r *http.Request) {
 	openToAll(w)
-	b, f, open, err := s.Bundles.Open(r.Context(), r.PathValue("id"), r.PathValue("path"))
+	b, f, open, err := s.Artifacts.Open(r.Context(), r.PathValue("id"), r.PathValue("path"))
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -145,12 +145,12 @@ func (s *Server) bundleRaw(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, "", b.CreatedAt, body)
 }
 
-// bundlePage is the address people open. The page itself is the web app;
-// the status tells programs whether the bundle is there.
-func (s *Server) bundlePage(w http.ResponseWriter, r *http.Request) {
+// artifactPage is the address people open. The page itself is the web app;
+// the status tells programs whether the artifact is there.
+func (s *Server) artifactPage(w http.ResponseWriter, r *http.Request) {
 	openToAll(w)
 	status := http.StatusOK
-	if _, err := s.Bundles.Get(r.Context(), r.PathValue("id")); err != nil {
+	if _, err := s.Artifacts.Get(r.Context(), r.PathValue("id")); err != nil {
 		switch {
 		case err == domain.ErrGone:
 			status = http.StatusGone

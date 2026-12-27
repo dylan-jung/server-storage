@@ -1,4 +1,4 @@
-import { api, ApiError, type BundleManifest } from './api';
+import { api, ApiError, type ArtifactManifest } from './api';
 import { EmptyState, useLoad } from './ui';
 import { formatSize } from './util';
 
@@ -22,8 +22,8 @@ function Facts({ title, values }: { title: string; values?: Record<string, unkno
 }
 
 /** What anyone with a bundle's address sees: the frozen results, laid out. */
-export function BundlePage({ id }: { id: string }) {
-  const loaded = useLoad(() => api.bundleManifest(id), [id]);
+export function ArtifactPage({ id }: { id: string }) {
+  const loaded = useLoad(() => api.artifactManifest(id), [id]);
   if (loaded.error) {
     const gone = loaded.error instanceof ApiError && loaded.error.status === 410;
     return (
@@ -34,7 +34,7 @@ export function BundlePage({ id }: { id: string }) {
       </div>
     );
   }
-  const m: BundleManifest | undefined = loaded.data;
+  const m: ArtifactManifest | undefined = loaded.data;
   if (!m) return <div className="center-screen"><p className="muted">Loading…</p></div>;
 
   const images = m.files.filter((f) => f.mediaType.startsWith('image/'));

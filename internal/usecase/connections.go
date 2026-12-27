@@ -10,63 +10,63 @@ import (
 	"github.com/dylan-jung/cabinet/internal/usecase/port"
 )
 
-// Spaces gives each connected service a folder of its own to fill. What a
+// Connections gives each connected service a folder of its own to fill. What a
 // service stores there as one meaningful whole is an artifact: a folder,
 // frozen at an address.
-type Spaces struct {
-	Library *Library
-	Spaces  port.SpaceRepository
-	Bundles port.BundleRepository
-	Nodes   port.NodeRepository
-	Tokens  *Tokens
-	Secrets port.Secrets
-	Clock   port.Clock
+type Connections struct {
+	Library     *Library
+	Connections port.ConnectionRepository
+	Artifacts   port.ArtifactRepository
+	Nodes       port.NodeRepository
+	Tokens      *Tokens
+	Secrets     port.Secrets
+	Clock       port.Clock
 }
 
-type SpaceInfo struct {
-	domain.Space
+type ConnectionInfo struct {
+	domain.Connection
 	UsedBytes    int64
 	Artifacts    int
 	LastActivity time.Time
 }
 
 // Create makes the space. Its service gets in with tokens made by NewToken.
-func (s *Spaces) Create(ctx context.Context, p domain.Principal, rawName string, quota int64) (domain.Space, error) {
+func (s *Connections) Create(ctx context.Context, p domain.Principal, rawName string, quota int64) (domain.Connection, error) {
 	if err := requireOwner(p); err != nil {
-		return domain.Space{}, err
+		return domain.Connection{}, err
 	}
 	if quota < 0 {
-		return domain.Space{}, fmt.Errorf("%w: the limit cannot be negative", domain.ErrInvalid)
+		return domain.Connection{}, fmt.Errorf("%w: the limit cannot be negative", domain.ErrInvalid)
 	}
 	root, err := s.Library.CreateFolder(ctx, p, domain.RootID, strings.TrimSpace(rawName))
 	if err != nil {
-		return domain.Space{}, err
+		return domain.Connection{}, err
 	}
-	space := domain.Space{
+	space := domain.Connection{
 		ID: s.Secrets.NewID(), Name: root.Name.String(), Root: root.ID,
 		QuotaBytes: quota, CreatedAt: s.Clock.Now(),
 	}
-	return space, s.Spaces.Insert(ctx, space)
+	return space, s.Connections.Insert(ctx, space)
 }
 
-func (s *Spaces) byID(ctx context.Context, id string) (domain.Space, error) {
-	spaces, err := s.Spaces.List(ctx)
+func (s *Connections) byID(ctx context.Context, id string) (domain.Connection, error) {
+	spaces, err := s.Connections.List(ctx)
 	if err != nil {
-		return domain.Space{}, err
+		return domain.Connection{}, err
 	}
 	for _, sp := range spaces {
 		if sp.ID == id {
 			return sp, nil
 		}
 	}
-	return domain.Space{}, domain.ErrNotFound
+	return domain.Connection{}, domain.ErrNotFound
 }
 
 // NewToken makes one more credential for a space. A service may hold
 // several, each with its own rights and its own expiry: one that only
 // reads, one that also freezes, one that also accepts uploads. Every one of
 // them sees nothing outside the space.
-func (s *Spaces) NewToken(ctx context.Context, p domain.Principal, spaceID, name, access string, ttl time.Duration) (domain.APIToken, string, error) {
+func (s *Connections) NewToken(ctx context.Context, p domain.Principal, spaceID, name, access string, ttl time.Duration) (domain.APIToken, string, error) {
 	if err := requireOwner(p); err != nil {
 		return domain.APIToken{}, "", err
 	}
@@ -90,7 +90,7 @@ func (s *Spaces) NewToken(ctx context.Context, p domain.Principal, spaceID, name
 }
 
 // TokensOf lists the credentials of one space.
-func (s *Spaces) TokensOf(ctx context.Context, p domain.Principal, spaceID string) ([]domain.APIToken, error) {
+func (s *Connections) TokensOf(ctx context.Context, p domain.Principal, spaceID string) ([]domain.APIToken, error) {
 	if err := requireOwner(p); err != nil {
 		return nil, err
 	}
@@ -111,21 +111,21 @@ func (s *Spaces) TokensOf(ctx context.Context, p domain.Principal, spaceID strin
 	return out, nil
 }
 
-func (s *Spaces) List(ctx context.Context, p domain.Principal) ([]SpaceInfo, error) {
+func (s *Connections) List(ctx context.Context, p domain.Principal) ([]ConnectionInfo, error) {
 	if err := RequireWrite(p); err != nil {
 		return nil, err
 	}
-	spaces, err := s.Spaces.List(ctx)
+	spaces, err := s.Connections.List(ctx)
 	if err != nil {
 		return nil, err
 	}
-	out := []SpaceInfo{}
+	out := []ConnectionInfo{}
 	for _, sp := range spaces {
 		nodes, err := s.Nodes.Subtree(ctx, sp.Root)
 		if err != nil || len(nodes) == 0 || nodes[0].TrashedAt != nil {
 			continue // its folder is gone; nothing to show
 		}
-		info := SpaceInfo{Space: sp, LastActivity: sp.CreatedAt}
+		info := ConnectionInfo{Connection: sp, LastActivity: sp.CreatedAt}
 		var live []domain.NodeID
 		for _, n := range nodes {
 			info.UsedBytes += n.Size
@@ -137,7 +137,7 @@ func (s *Spaces) List(ctx context.Context, p domain.Principal) ([]SpaceInfo, err
 				info.LastActivity = n.UpdatedAt
 			}
 		}
-		arts, err := s.Artifacts(ctx, live)
+		arts, err := s.ArtifactsAt(ctx, live)
 		if err != nil {
 			return nil, err
 		}
@@ -147,23 +147,23 @@ func (s *Spaces) List(ctx context.Context, p domain.Principal) ([]SpaceInfo, err
 	return out, nil
 }
 
-func (s *Spaces) SetQuota(ctx context.Context, p domain.Principal, id string, quota int64) error {
+func (s *Connections) SetQuota(ctx context.Context, p domain.Principal, id string, quota int64) error {
 	if err := requireOwner(p); err != nil {
 		return err
 	}
 	if quota < 0 {
 		return fmt.Errorf("%w: the limit cannot be negative", domain.ErrInvalid)
 	}
-	return s.Spaces.SetQuota(ctx, id, quota)
+	return s.Connections.SetQuota(ctx, id, quota)
 }
 
 // Artifacts tells which of these nodes are artifacts: frozen from, and still
 // identical to, what was frozen. The newest freeze of a node wins.
-func (s *Spaces) Artifacts(ctx context.Context, nodes []domain.NodeID) (map[domain.NodeID]domain.Bundle, error) {
-	out := map[domain.NodeID]domain.Bundle{}
+func (s *Connections) ArtifactsAt(ctx context.Context, nodes []domain.NodeID) (map[domain.NodeID]domain.Artifact, error) {
+	out := map[domain.NodeID]domain.Artifact{}
 	for len(nodes) > 0 {
 		n := min(len(nodes), 500)
-		found, err := s.Bundles.ByNodes(ctx, nodes[:n])
+		found, err := s.Artifacts.ByNodes(ctx, nodes[:n])
 		if err != nil {
 			return nil, err
 		}
@@ -176,6 +176,6 @@ func (s *Spaces) Artifacts(ctx context.Context, nodes []domain.NodeID) (map[doma
 }
 
 // At finds the space a listing lies in, if any, from its breadcrumb.
-func (s *Spaces) At(ctx context.Context, path []domain.Node) (domain.Space, bool) {
+func (s *Connections) At(ctx context.Context, path []domain.Node) (domain.Connection, bool) {
 	return s.Library.spaceOf(ctx, path)
 }

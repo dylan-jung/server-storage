@@ -22,10 +22,10 @@ const (
 // so that no person carries a token from one place to the other. The token
 // is made only when the service collects it, and is handed over once.
 type Connect struct {
-	Requests port.ConnectRepository
-	Spaces   *Spaces
-	Secrets  port.Secrets
-	Clock    port.Clock
+	Requests    port.ConnectRequestRepository
+	Connections *Connections
+	Secrets     port.Secrets
+	Clock       port.Clock
 }
 
 // connector is who makes the space and the token once the owner has approved.
@@ -101,17 +101,17 @@ func (c *Connect) Show(ctx context.Context, p domain.Principal, id string) (Conn
 	return ConnectView{ConnectRequest: req, SpaceExists: found}, err
 }
 
-func (c *Connect) spaceNamed(ctx context.Context, name string) (domain.Space, bool, error) {
-	spaces, err := c.Spaces.Spaces.List(ctx)
+func (c *Connect) spaceNamed(ctx context.Context, name string) (domain.Connection, bool, error) {
+	spaces, err := c.Connections.Connections.List(ctx)
 	if err != nil {
-		return domain.Space{}, false, err
+		return domain.Connection{}, false, err
 	}
 	for _, s := range spaces {
 		if s.Name == name {
 			return s, true, nil
 		}
 	}
-	return domain.Space{}, false, nil
+	return domain.Connection{}, false, nil
 }
 
 // ConnectGrant is what the owner decided. It replaces what was asked for.
@@ -150,7 +150,7 @@ func (c *Connect) Approve(ctx context.Context, p domain.Principal, id string, g 
 		return domain.ConnectRequest{}, err
 	}
 	if !found {
-		if space, err = c.Spaces.Create(ctx, p, name.String(), g.QuotaBytes); err != nil {
+		if space, err = c.Connections.Create(ctx, p, name.String(), g.QuotaBytes); err != nil {
 			return domain.ConnectRequest{}, err
 		}
 	}
@@ -187,7 +187,7 @@ func (c *Connect) pending(ctx context.Context, p domain.Principal, id string) (d
 // decided, which is what it must go by.
 type Claimed struct {
 	Token string
-	Space domain.Space
+	Space domain.Connection
 	Rec   domain.APIToken
 }
 
@@ -210,11 +210,11 @@ func (c *Connect) Claim(ctx context.Context, id, secret string) (out Claimed, pe
 	if err := c.Requests.Claim(ctx, id); err != nil {
 		return Claimed{}, false, err
 	}
-	space, err := c.Spaces.byID(ctx, req.SpaceID)
+	space, err := c.Connections.byID(ctx, req.SpaceID)
 	if err != nil {
 		return Claimed{}, false, err
 	}
-	rec, token, err := c.Spaces.NewToken(ctx, connector, space.ID, req.Service, req.Granted, req.TokenTTL)
+	rec, token, err := c.Connections.NewToken(ctx, connector, space.ID, req.Service, req.Granted, req.TokenTTL)
 	if err != nil {
 		return Claimed{}, false, err
 	}

@@ -503,7 +503,7 @@ func TestTokensAndPaths(t *testing.T) {
 	}
 }
 
-func TestBundles(t *testing.T) {
+func TestArtifacts(t *testing.T) {
 	admin, bot, _ := start(t)
 	_, rw := mint(t, "agent", "write", "")
 	_, ro := mint(t, "viewer", "read", "")
@@ -548,7 +548,7 @@ func TestBundles(t *testing.T) {
 		t.Fatalf("a publish token freezing = %d %v", code0, viaPub)
 	}
 	if res, _ := bot.do("DELETE", "/api/bundles/"+viaPub["id"].(string), nil, "Authorization", pub); res.StatusCode != 403 {
-		t.Errorf("a publish token deleting a bundle = %d", res.StatusCode)
+		t.Errorf("a publish token deleting a artifact = %d", res.StatusCode)
 	}
 	if res, _ := bot.do("DELETE", "/api/bundles/"+viaPub["id"].(string), nil, "Authorization", rw); res.StatusCode != 204 {
 		t.Errorf("cleanup = %d", res.StatusCode)
@@ -571,7 +571,7 @@ func TestBundles(t *testing.T) {
 		t.Errorf("addresses: %v", made)
 	}
 	if code, again := freeze(rw, map[string]any{"path": run, "title": "Aug sweep"}); code != 200 || again["id"] != id {
-		t.Errorf("the same content must give the same bundle: %d %v", code, again["id"])
+		t.Errorf("the same content must give the same artifact: %d %v", code, again["id"])
 	}
 
 	// Anyone with the address reads it, from any site, with no login.
@@ -624,23 +624,23 @@ func TestBundles(t *testing.T) {
 		}
 	}
 
-	// The working copy changes and goes away; the bundle does not.
+	// The working copy changes and goes away; the artifact does not.
 	put(run+"/figures/acc.png", "PNG-2 changed")
 	if res, body := bot.do("GET", "/a/"+id+"/raw/figures/acc.png", nil); string(body) != "PNG-1" {
 		t.Errorf("after overwriting the source = %d %q", res.StatusCode, body)
 	}
 	code, second := freeze(rw, map[string]any{"path": run, "title": "Aug sweep"})
 	if code != 201 || second["id"] == id {
-		t.Errorf("changed content is a new bundle: %d %v", code, second["id"])
+		t.Errorf("changed content is a new artifact: %d %v", code, second["id"])
 	}
 	bot.do("DELETE", "/api/fs/vision", nil, "Authorization", rw)
 	admin.json("DELETE", "/api/trash", nil, 204)
 	if res, body := bot.do("GET", "/a/"+id+"/raw/table.csv", nil); res.StatusCode != 200 || string(body) != "a,b\n1,2\n" {
 		t.Errorf("after purging the source = %d %q", res.StatusCode, body)
 	}
-	// Space held only by bundles still counts: 38 bytes, plus the changed figure (13) once.
+	// Space held only by artifacts still counts: 38 bytes, plus the changed figure (13) once.
 	if used := admin.json("GET", "/api/usage", nil, 200)["bytes"].(float64); used != 38+13 {
-		t.Errorf("usage with only bundles left = %v", used)
+		t.Errorf("usage with only artifacts left = %v", used)
 	}
 	if list := admin.json("GET", "/api/bundles", nil, 200)["bundles"].([]any); len(list) != 2 {
 		t.Errorf("list: %v", list)
@@ -652,10 +652,10 @@ func TestBundles(t *testing.T) {
 	if code, out := freeze(rw, map[string]any{"path": "x/y/z"}); code != 400 || !strings.Contains(out["error"].(string), "b.txt") {
 		t.Errorf("a manifest naming a missing file = %d %v", code, out)
 	}
-	// One file alone makes a bundle too.
+	// One file alone makes a artifact too.
 	code, single := freeze(rw, map[string]any{"path": "x/y/z/a.txt"})
 	if res, body := bot.do("GET", "/a/"+single["id"].(string)+"/raw/a.txt", nil); code != 201 || res.StatusCode != 200 || string(body) != "a" {
-		t.Errorf("single file bundle = %d, %d %q", code, res.StatusCode, body)
+		t.Errorf("single file artifact = %d, %d %q", code, res.StatusCode, body)
 	}
 
 	// Deleting: the address says gone, not "never existed".
@@ -671,12 +671,12 @@ func TestBundles(t *testing.T) {
 			t.Errorf("%s after deletion = %d %s", gone, res.StatusCode, body)
 		}
 	}
-	// The second bundle shared table.csv with the first and must still have it.
+	// The second artifact shared table.csv with the first and must still have it.
 	if res, body := bot.do("GET", "/a/"+second["id"].(string)+"/raw/table.csv", nil); res.StatusCode != 200 || string(body) != "a,b\n1,2\n" {
-		t.Errorf("a blob shared with a deleted bundle = %d %q", res.StatusCode, body)
+		t.Errorf("a blob shared with a deleted artifact = %d %q", res.StatusCode, body)
 	}
 	if used := admin.json("GET", "/api/usage", nil, 200)["bytes"].(float64); used != 13+8+25+1+28 {
-		t.Errorf("usage after deleting the first bundle = %v", used)
+		t.Errorf("usage after deleting the first artifact = %v", used)
 	}
 }
 
@@ -770,7 +770,7 @@ func TestUploadTickets(t *testing.T) {
 		t.Fatalf("finish = %d %s", res.StatusCode, body)
 	}
 	if res, got := bot.do("GET", "/a/"+b["id"].(string)+"/raw/figures/acc.png", nil); res.StatusCode != 200 || string(got) != "PNG" {
-		t.Errorf("the bundle = %d %q", res.StatusCode, got)
+		t.Errorf("the artifact = %d %q", res.StatusCode, got)
 	}
 	if _, got := bot.do("GET", "/a/"+b["id"].(string)+"/manifest.json", nil); !strings.Contains(string(got), "from a ticket") {
 		t.Errorf("manifest: %s", got)

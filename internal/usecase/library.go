@@ -18,9 +18,9 @@ import (
 
 // Library is everything that can be done with the file tree.
 type Library struct {
-	// Spaces, when set, gives connected services limits of their own.
-	Spaces port.SpaceRepository
-	// Refs, when set, protects blobs that bundles still hold.
+	// Connections, when set, gives connected services limits of their own.
+	Connections port.ConnectionRepository
+	// Refs, when set, protects blobs that artifacts still hold.
 	Refs    port.BlobRefs
 	Nodes   port.NodeRepository
 	Blobs   port.BlobStore
@@ -212,13 +212,13 @@ func (l *Library) Resolve(ctx context.Context, p domain.Principal, start domain.
 }
 
 // spaceOf finds the service space a node lies in, given the node's chain.
-func (l *Library) spaceOf(ctx context.Context, chain []domain.Node) (domain.Space, bool) {
-	if l.Spaces == nil {
-		return domain.Space{}, false
+func (l *Library) spaceOf(ctx context.Context, chain []domain.Node) (domain.Connection, bool) {
+	if l.Connections == nil {
+		return domain.Connection{}, false
 	}
-	spaces, err := l.Spaces.List(ctx)
+	spaces, err := l.Connections.List(ctx)
 	if err != nil {
-		return domain.Space{}, false
+		return domain.Connection{}, false
 	}
 	for _, n := range chain {
 		for _, s := range spaces {
@@ -227,11 +227,11 @@ func (l *Library) spaceOf(ctx context.Context, chain []domain.Node) (domain.Spac
 			}
 		}
 	}
-	return domain.Space{}, false
+	return domain.Connection{}, false
 }
 
 // spaceUsed is the size of everything in a space, the trash included.
-func (l *Library) spaceUsed(ctx context.Context, s domain.Space) (int64, error) {
+func (l *Library) spaceUsed(ctx context.Context, s domain.Connection) (int64, error) {
 	nodes, err := l.Nodes.Subtree(ctx, s.Root)
 	if err != nil {
 		return 0, err
@@ -259,7 +259,7 @@ func (l *Library) sealInSpace(ctx context.Context, id domain.NodeID) error {
 	return l.Nodes.Update(ctx, n)
 }
 
-// dropBlob deletes content the library no longer points at, unless a bundle
+// dropBlob deletes content the library no longer points at, unless a artifact
 // still holds it. When in doubt the blob stays.
 func (l *Library) dropBlob(ctx context.Context, key string) {
 	if l.Refs != nil {

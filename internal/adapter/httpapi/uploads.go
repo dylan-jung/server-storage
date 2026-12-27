@@ -81,5 +81,5 @@ func (s *Server) ticketFinish(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, s.toBundle(r, b))
+	writeJSON(w, http.StatusCreated, s.toArtifact(r, b))
 }

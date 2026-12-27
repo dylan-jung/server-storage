@@ -24,11 +24,11 @@ type Server struct {
 	Shares  *usecase.Shares
 	Tokens  *usecase.Tokens
 	// SignIn, when set, is where people log in; the password login is off.
-	SignIn  port.SignIn
-	Connect *usecase.Connect
-	Bundles *usecase.Bundles
-	Uploads *usecase.Uploads
-	Spaces  *usecase.Spaces
+	SignIn      port.SignIn
+	Connect     *usecase.Connect
+	Artifacts   *usecase.Artifacts
+	Uploads     *usecase.Uploads
+	Connections *usecase.Connections
 	// Static is the built web app; nil serves the API only.
 	Static fs.FS
 	Log    *slog.Logger
@@ -101,25 +101,25 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /s/{token}/raw", s.guest(s.shareRaw, true))
 	mux.HandleFunc("GET /s/{token}/raw/{path...}", s.guest(s.shareRaw, true))
 
-	// Bundles: frozen copies, read by anyone who has the address.
-	mux.HandleFunc("GET /api/spaces", s.user(s.listSpaces))
-	mux.HandleFunc("POST /api/spaces", s.user(s.createSpace))
-	mux.HandleFunc("PATCH /api/spaces/{id}", s.user(s.updateSpace))
-	mux.HandleFunc("GET /api/spaces/{id}/tokens", s.user(s.listSpaceTokens))
-	mux.HandleFunc("POST /api/spaces/{id}/tokens", s.user(s.createSpaceToken))
+	// Artifacts: frozen copies, read by anyone who has the address.
+	mux.HandleFunc("GET /api/spaces", s.user(s.listConnections))
+	mux.HandleFunc("POST /api/spaces", s.user(s.createConnection))
+	mux.HandleFunc("PATCH /api/spaces/{id}", s.user(s.updateConnection))
+	mux.HandleFunc("GET /api/spaces/{id}/tokens", s.user(s.listConnectionTokens))
+	mux.HandleFunc("POST /api/spaces/{id}/tokens", s.user(s.createConnectionToken))
 	// Connecting a service by one approval instead of a carried token.
 	mux.HandleFunc("POST /api/connect/requests", s.connectAsk)
 	mux.HandleFunc("GET /api/connect/requests/{id}", s.user(s.connectShow))
 	mux.HandleFunc("POST /api/connect/requests/{id}/approve", s.user(s.connectApprove))
 	mux.HandleFunc("POST /api/connect/requests/{id}/deny", s.user(s.connectDeny))
 	mux.HandleFunc("POST /api/connect/requests/{id}/token", s.connectClaim)
-	mux.HandleFunc("GET /api/bundles", s.user(s.listBundles))
-	mux.HandleFunc("POST /api/bundles", s.user(s.createBundle))
-	mux.HandleFunc("DELETE /api/bundles/{id}", s.user(s.deleteBundle))
-	mux.HandleFunc("GET /a/{id}", s.bundlePage)
-	mux.HandleFunc("GET /a/{id}/manifest.json", s.bundleManifest)
-	mux.HandleFunc("GET /a/{id}/raw/{path...}", s.bundleRaw)
-	mux.HandleFunc("OPTIONS /a/{rest...}", s.bundlePreflight)
+	mux.HandleFunc("GET /api/bundles", s.user(s.listArtifacts))
+	mux.HandleFunc("POST /api/bundles", s.user(s.createArtifact))
+	mux.HandleFunc("DELETE /api/bundles/{id}", s.user(s.deleteArtifact))
+	mux.HandleFunc("GET /a/{id}", s.artifactPage)
+	mux.HandleFunc("GET /a/{id}/manifest.json", s.artifactManifest)
+	mux.HandleFunc("GET /a/{id}/raw/{path...}", s.artifactRaw)
+	mux.HandleFunc("OPTIONS /a/{rest...}", s.artifactPreflight)
 
 	// Upload tickets: add new files to one new folder, then freeze it.
 	mux.HandleFunc("POST /api/uploads", s.user(s.issueUpload))

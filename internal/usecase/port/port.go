@@ -113,7 +113,7 @@ type TokenRepository interface {
 	Touch(ctx context.Context, id string, at time.Time) error
 }
 
-type ConnectRepository interface {
+type ConnectRequestRepository interface {
 	Insert(ctx context.Context, r domain.ConnectRequest) error
 	Get(ctx context.Context, id string) (domain.ConnectRequest, error)
 	// Decide moves a pending request to approved or denied, storing what was
@@ -128,26 +128,26 @@ type ConnectRepository interface {
 	DeleteBefore(ctx context.Context, t time.Time) error
 }
 
-type BundleRepository interface {
-	// Insert stores a bundle with its files; domain.ErrConflict when a live
-	// bundle already has the same digest.
-	Insert(ctx context.Context, b domain.Bundle, files []domain.BundleFile) error
-	// Get returns the bundle, deleted or not; domain.ErrNotFound if it never existed.
-	Get(ctx context.Context, id string) (domain.Bundle, error)
-	// ByDigest finds the live bundle with this digest.
-	ByDigest(ctx context.Context, digest string) (domain.Bundle, error)
-	File(ctx context.Context, id, path string) (domain.BundleFile, error)
-	// ByNodes returns the live bundles frozen from any of these nodes.
-	ByNodes(ctx context.Context, nodes []domain.NodeID) ([]domain.Bundle, error)
-	// List returns the live bundles, newest first.
-	List(ctx context.Context) ([]domain.Bundle, error)
-	// Delete marks the bundle deleted, lets go of its files and returns the
+type ArtifactRepository interface {
+	// Insert stores a artifact with its files; domain.ErrConflict when a live
+	// artifact already has the same digest.
+	Insert(ctx context.Context, b domain.Artifact, files []domain.ArtifactFile) error
+	// Get returns the artifact, deleted or not; domain.ErrNotFound if it never existed.
+	Get(ctx context.Context, id string) (domain.Artifact, error)
+	// ByDigest finds the live artifact with this digest.
+	ByDigest(ctx context.Context, digest string) (domain.Artifact, error)
+	File(ctx context.Context, id, path string) (domain.ArtifactFile, error)
+	// ByNodes returns the live artifacts frozen from any of these nodes.
+	ByNodes(ctx context.Context, nodes []domain.NodeID) ([]domain.Artifact, error)
+	// List returns the live artifacts, newest first.
+	List(ctx context.Context) ([]domain.Artifact, error)
+	// Delete marks the artifact deleted, lets go of its files and returns the
 	// blob keys they held.
 	Delete(ctx context.Context, id string, at time.Time) ([]string, error)
 }
 
-// BlobRefs answers whether any file or bundle still points at a blob. Blobs
-// are shared between the library and bundles, so nothing deletes one
+// BlobRefs answers whether any file or artifact still points at a blob. Blobs
+// are shared between the library and artifacts, so nothing deletes one
 // without asking.
 type BlobRefs interface {
 	InUse(ctx context.Context, key string) (bool, error)
@@ -164,9 +164,9 @@ type TicketRepository interface {
 	Delete(ctx context.Context, id string) error
 }
 
-type SpaceRepository interface {
+type ConnectionRepository interface {
 	// Insert fails with domain.ErrConflict when the name or folder is taken.
-	Insert(ctx context.Context, s domain.Space) error
-	List(ctx context.Context) ([]domain.Space, error)
+	Insert(ctx context.Context, s domain.Connection) error
+	List(ctx context.Context) ([]domain.Connection, error)
 	SetQuota(ctx context.Context, id string, bytes int64) error
 }
