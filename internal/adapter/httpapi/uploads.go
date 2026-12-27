@@ -71,12 +71,13 @@ func (s *Server) ticketPut(w http.ResponseWriter, r *http.Request) {
 func (s *Server) ticketFinish(w http.ResponseWriter, r *http.Request) {
 	ticketCORS(w)
 	var in struct {
-		Title string `json:"title"`
+		Title   string             `json:"title"`
+		Context []domain.Belonging `json:"context"`
 	}
 	if r.ContentLength != 0 && !readJSON(w, r, &in) {
 		return
 	}
-	b, err := s.Uploads.Finish(r.Context(), r.PathValue("ticket"), in.Title)
+	b, err := s.Uploads.Finish(r.Context(), r.PathValue("ticket"), in.Title, in.Context)
 	if err != nil {
 		s.fail(w, r, err)
 		return

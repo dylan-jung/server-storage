@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"strings"
 	"time"
 
@@ -11,19 +12,21 @@ import (
 
 type Artifacts struct{ db *sql.DB }
 
-const artifactCols = "id, title, path, digest, manifest, files, bytes, created_at, deleted_at, node"
+const artifactCols = "id, title, path, digest, manifest, files, bytes, created_at, deleted_at, node, context"
 
 func scanArtifact(row scanner) (domain.Artifact, error) {
 	var (
 		b        domain.Artifact
 		manifest string
+		belongs  string
 		created  int64
 		deleted  sql.NullInt64
 	)
-	err := row.Scan(&b.ID, &b.Title, &b.Path, &b.Digest, &manifest, &b.Files, &b.Bytes, &created, &deleted, &b.Node)
+	err := row.Scan(&b.ID, &b.Title, &b.Path, &b.Digest, &manifest, &b.Files, &b.Bytes, &created, &deleted, &b.Node, &belongs)
 	if err != nil {
 		return domain.Artifact{}, mapErr(err)
 	}
+	_ = json.Unmarshal([]byte(belongs), &b.Context)
 	b.Manifest, b.CreatedAt, b.DeletedAt = []byte(manifest), fromMs(created), fromMsPtr(deleted)
 	return b, nil
 }
@@ -34,8 +37,8 @@ func (r *Artifacts) Insert(ctx context.Context, b domain.Artifact, files []domai
 		return err
 	}
 	defer tx.Rollback()
-	_, err = tx.ExecContext(ctx, `INSERT INTO artifacts (`+artifactCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		b.ID, b.Title, b.Path, b.Digest, string(b.Manifest), b.Files, b.Bytes, ms(b.CreatedAt), msPtr(b.DeletedAt), b.Node)
+	_, err = tx.ExecContext(ctx, `INSERT INTO artifacts (`+artifactCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		b.ID, b.Title, b.Path, b.Digest, string(b.Manifest), b.Files, b.Bytes, ms(b.CreatedAt), msPtr(b.DeletedAt), b.Node, contextJSON(b.Context))
 	if err != nil {
 		return mapErr(err)
 	}
@@ -51,6 +54,18 @@ func (r *Artifacts) Insert(ctx context.Context, b domain.Artifact, files []domai
 
 func (r *Artifacts) Get(ctx context.Context, id string) (domain.Artifact, error) {
 	return scanArtifact(r.db.QueryRowContext(ctx, `SELECT `+artifactCols+` FROM artifacts WHERE id = ?`, id))
+}
+
+func contextJSON(c []domain.Belonging) string {
+	if len(c) == 0 {
+		return "[]"
+	}
+	raw, _ := json.Marshal(c)
+	return string(raw)
+}
+
+func (r *Artifacts) SetContext(ctx context.Context, id string, c []domain.Belonging) error {
+	return affected(r.db.ExecContext(ctx, `UPDATE artifacts SET context = ? WHERE id = ?`, contextJSON(c), id))
 }
 
 func (r *Artifacts) ByDigest(ctx context.Context, digest string) (domain.Artifact, error) {

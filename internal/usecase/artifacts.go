@@ -38,6 +38,8 @@ type Artifacts struct {
 type NewArtifact struct {
 	Path  []string // from the root of the library
 	Title string
+	// Context, when given, says what the artifact belongs to.
+	Context []domain.Belonging
 }
 
 var artifactKinds = map[string][]string{
@@ -71,7 +73,53 @@ func validKind(v any) bool {
 // Freeze makes a artifact of what is at the path as it is now. The second
 // result is false when the same content was already frozen and that artifact
 // is returned instead.
+// Freeze makes the artifact, or finds the one already made of the same
+// content, and records what it belongs to when that is given.
 func (b *Artifacts) Freeze(ctx context.Context, p domain.Principal, in NewArtifact) (domain.Artifact, bool, error) {
+	belongs, err := domain.ParseContext(in.Context)
+	if err != nil {
+		return domain.Artifact{}, false, err
+	}
+	a, created, err := b.freeze(ctx, p, in)
+	if err != nil || in.Context == nil {
+		return a, created, err
+	}
+	a.Context = belongs
+	return a, created, b.Artifacts.SetContext(ctx, a.ID, belongs)
+}
+
+// Describe corrects what an artifact belongs to. Its content stays as it
+// is. The owner may do it, and a connection that may freeze, for an
+// artifact of its space.
+func (b *Artifacts) Describe(ctx context.Context, p domain.Principal, id string, c []domain.Belonging) (domain.Artifact, error) {
+	if !domain.CanPublish(p) {
+		if p.Kind == domain.PrincipalAnonymous {
+			return domain.Artifact{}, domain.ErrUnauthenticated
+		}
+		return domain.Artifact{}, domain.ErrForbidden
+	}
+	belongs, err := domain.ParseContext(c)
+	if err != nil {
+		return domain.Artifact{}, err
+	}
+	a, err := b.Artifacts.Get(ctx, id)
+	if err != nil {
+		return domain.Artifact{}, err
+	}
+	if a.DeletedAt != nil {
+		return domain.Artifact{}, domain.ErrGone
+	}
+	if p.Scope != "" {
+		chain, err := b.Library.Nodes.Chain(ctx, a.Node)
+		if err != nil || !domain.CanRead(p, chain) {
+			return domain.Artifact{}, domain.ErrNotFound
+		}
+	}
+	a.Context = belongs
+	return a, b.Artifacts.SetContext(ctx, id, belongs)
+}
+
+func (b *Artifacts) freeze(ctx context.Context, p domain.Principal, in NewArtifact) (domain.Artifact, bool, error) {
 	if !domain.CanPublish(p) {
 		if p.Kind == domain.PrincipalAnonymous {
 			return domain.Artifact{}, false, domain.ErrUnauthenticated

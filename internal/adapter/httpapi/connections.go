@@ -37,6 +37,8 @@ type artifactSummary struct {
 	Files       int            `json:"files"`
 	Bytes       int64          `json:"bytes"`
 	CreatedAt   int64          `json:"createdAt"`
+	// Context is what the artifact belongs to, as its service said.
+	Context []domain.Belonging `json:"context,omitempty"`
 }
 
 func (s *Server) toSummary(r *http.Request, b domain.Artifact) *artifactSummary {
@@ -48,6 +50,7 @@ func (s *Server) toSummary(r *http.Request, b domain.Artifact) *artifactSummary 
 	return &artifactSummary{
 		ID: b.ID, URL: s.toArtifact(r, b).URL, Title: b.Title, Description: m.Description,
 		Values: m.Metrics, Files: b.Files, Bytes: b.Bytes, CreatedAt: b.CreatedAt.UnixMilli(),
+		Context: b.Context,
 	}
 }
 

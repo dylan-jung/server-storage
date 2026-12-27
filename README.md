@@ -144,6 +144,7 @@ POST   /api/bundles {"path": "project/experiment/run", "title": "..."}   (token)
        -> 201 {"id", "url", "manifestUrl", "sha256", "createdAt", "files", "bytes"}
           200 with the existing bundle when the same content was already frozen
 GET    /api/bundles                 list (token)
+PATCH  /api/bundles/<id>            {"context":[{kind,id,name}]}: correct what it belongs to
 DELETE /api/bundles/<id>[?files]    delete for good: the owner, a master key, or a connection's
                                     write token for an artifact of its space; ?files also
                                     moves the folder it was frozen from to the trash
@@ -170,6 +171,18 @@ with the library instead of copying it, and what they hold counts toward the quo
 uploads, writes the manifest, freezes and prints the address; `fetch <address>
 <folder>` downloads and verifies a bundle without a token; `login` saves the
 address and token in `~/.config/cabinet/config.json`.
+
+### What an artifact belongs to
+
+Where an artifact is kept says nothing about what it is part of. A service
+gives that separately, as `context`: a short list of `{kind, id, name}`
+(a project, a note, a meeting; the kinds are the service's own), with the
+request that freezes (`POST /api/bundles`, a ticket's `finish`). It is kept
+beside the frozen content, not in it, so it can be corrected later with
+`PATCH /api/bundles/<id>` when a name changes or a thing moves; the address
+and the content stay. `GET /api/bundles?context=<id>` lists what belongs to
+one thing. A service is therefore free to store under paths made of ids only,
+such as `<space>/<upload id>`.
 
 ### Signing in through a sign-in service
 

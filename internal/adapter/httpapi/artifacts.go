@@ -22,6 +22,8 @@ type artifactDTO struct {
 	Bytes       int64  `json:"bytes"`
 	Title       string `json:"title"`
 	Path        string `json:"path"`
+	// Context is what the artifact belongs to, as its service said.
+	Context []domain.Belonging `json:"context"`
 }
 
 func (s *Server) toArtifact(r *http.Request, b domain.Artifact) artifactDTO {
@@ -33,14 +35,15 @@ func (s *Server) toArtifact(r *http.Request, b domain.Artifact) artifactDTO {
 	return artifactDTO{
 		ID: b.ID, URL: base, ManifestURL: base + "/" + usecase.ManifestName, SHA256: b.Digest,
 		CreatedAt: b.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"), Files: b.Files, Bytes: b.Bytes,
-		Title: b.Title, Path: b.Path,
+		Title: b.Title, Path: b.Path, Context: append([]domain.Belonging{}, b.Context...),
 	}
 }
 
 func (s *Server) createArtifact(w http.ResponseWriter, r *http.Request, p domain.Principal) {
 	var in struct {
-		Path  string `json:"path"`
-		Title string `json:"title"`
+		Path    string             `json:"path"`
+		Title   string             `json:"title"`
+		Context []domain.Belonging `json:"context"`
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -51,7 +54,7 @@ func (s *Server) createArtifact(w http.ResponseWriter, r *http.Request, p domain
 			names = append(names, part)
 		}
 	}
-	b, created, err := s.Artifacts.Freeze(r.Context(), p, usecase.NewArtifact{Path: names, Title: in.Title})
+	b, created, err := s.Artifacts.Freeze(r.Context(), p, usecase.NewArtifact{Path: names, Title: in.Title, Context: in.Context})
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -69,11 +72,35 @@ func (s *Server) listArtifacts(w http.ResponseWriter, r *http.Request, p domain.
 		s.fail(w, r, err)
 		return
 	}
-	out := make([]artifactDTO, len(artifacts))
-	for i, b := range artifacts {
-		out[i] = s.toArtifact(r, b)
+	// ?context=<id> keeps the artifacts that belong to the thing with that id.
+	want := r.URL.Query().Get("context")
+	out := []artifactDTO{}
+	for _, b := range artifacts {
+		keep := want == ""
+		for _, c := range b.Context {
+			keep = keep || c.ID == want
+		}
+		if keep {
+			out = append(out, s.toArtifact(r, b))
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"bundles": out})
+}
+
+// describeArtifact corrects what an artifact belongs to; its content stays.
+func (s *Server) describeArtifact(w http.ResponseWriter, r *http.Request, p domain.Principal) {
+	var in struct {
+		Context []domain.Belonging `json:"context"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	a, err := s.Artifacts.Describe(r.Context(), p, r.PathValue("id"), in.Context)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.toArtifact(r, a))
 }
 
 func (s *Server) deleteArtifact(w http.ResponseWriter, r *http.Request, p domain.Principal) {
