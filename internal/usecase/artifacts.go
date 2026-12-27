@@ -290,13 +290,31 @@ func (b *Artifacts) List(ctx context.Context, p domain.Principal) ([]domain.Arti
 }
 
 // Delete removes a artifact for good. Its address answers "gone" from then on.
-func (b *Artifacts) Delete(ctx context.Context, p domain.Principal, id string) error {
-	if err := requireWrite(p); err != nil {
+//
+// The owner deletes any artifact. A connection deletes its own with a write
+// token: an artifact frozen from a folder in its space. withFiles also moves
+// that folder to the trash, so nothing of it is left in the space.
+func (b *Artifacts) Delete(ctx context.Context, p domain.Principal, id string, withFiles bool) (err error) {
+	if err := RequireMayWrite(p); err != nil {
 		return err
 	}
 	artifact, err := b.Artifacts.Get(ctx, id)
 	if err != nil {
 		return err
+	}
+	if p.Scope != "" {
+		// To a connection, an artifact of another space does not exist.
+		chain, err := b.Library.Nodes.Chain(ctx, artifact.Node)
+		if err != nil || !domain.CanWriteIn(p, chain) {
+			return domain.ErrNotFound
+		}
+	}
+	if withFiles && artifact.Node != "" {
+		defer func() {
+			if terr := b.Library.Trash(context.WithoutCancel(ctx), p, []domain.NodeID{artifact.Node}); terr != nil && !errors.Is(terr, domain.ErrNotFound) && err == nil {
+				err = terr
+			}
+		}()
 	}
 	if artifact.DeletedAt != nil {
 		return nil

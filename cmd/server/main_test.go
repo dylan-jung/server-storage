@@ -480,8 +480,8 @@ func TestTokensAndPaths(t *testing.T) {
 	if res, body := bot.do("PUT", "/api/fs/runs/r1/metrics.json", strings.NewReader("{}"), "Authorization", rw); res.StatusCode != 409 || !strings.Contains(string(body), `"sealed"`) {
 		t.Errorf("writing into a sealed run = %d %s", res.StatusCode, body)
 	}
-	if res, _ := bot.do("DELETE", "/api/fs/runs/r1", nil, "Authorization", rw); res.StatusCode != 409 {
-		t.Errorf("a token deleting a sealed run = %d", res.StatusCode)
+	if res, _ := bot.do("DELETE", "/api/fs/runs/r1/metrics.json", nil, "Authorization", rw); res.StatusCode != 409 {
+		t.Errorf("deleting a file out of a sealed run = %d", res.StatusCode)
 	}
 	runID := admin.json("GET", "/api/fs/runs/r1?stat", nil, 200)["node"].(map[string]any)["id"].(string)
 	link := admin.json("POST", "/api/shares", map[string]any{"nodeId": runID}, 201)["token"].(string)
@@ -920,6 +920,38 @@ func TestSpaces(t *testing.T) {
 	put = put[strings.Index(put, "/u/"):]
 	if res, body := bot.do("PUT", put+"big.bin", strings.NewReader(strings.Repeat("x", 4096))); res.StatusCode != 201 {
 		t.Errorf("after raising the limit = %d %s", res.StatusCode, body)
+	}
+
+	// A connection clears up after itself: its write token deletes an
+	// artifact of its space, files and all. Lesser tokens and artifacts
+	// elsewhere are out of reach.
+	artID := art["id"].(string)
+	other := admin.json("POST", "/api/bundles", map[string]any{"path": "private", "title": "Mine"}, 201)["id"].(string)
+	for _, c := range []struct {
+		what, id, auth string
+		want           int
+	}{
+		{"a read token", artID, reader, 403},
+		{"an issue token", artID, auth, 403},
+		{"a write token, an artifact outside its space", other, writer, 404},
+		{"a write token, its own artifact", artID, writer, 204},
+		{"a write token, again", artID, writer, 204},
+	} {
+		if res, body := bot.do("DELETE", "/api/bundles/"+c.id+"?files", nil, "Authorization", c.auth); res.StatusCode != c.want {
+			t.Errorf("%s deleting = %d %s, want %d", c.what, res.StatusCode, body, c.want)
+		}
+	}
+	if res, _ := bot.do("GET", "/a/"+artID+"/manifest.json", nil); res.StatusCode != 410 {
+		t.Errorf("the deleted artifact's address = %d", res.StatusCode)
+	}
+	if res, _ := bot.do("GET", "/api/fs/labbook/vision/r1?stat", nil, "Authorization", writer); res.StatusCode != 404 {
+		t.Errorf("its folder after deleting = %d", res.StatusCode)
+	}
+	if res, _ := bot.do("GET", "/a/"+other+"/manifest.json", nil); res.StatusCode != 200 {
+		t.Errorf("the owner's artifact = %d", res.StatusCode)
+	}
+	if list := admin.json("GET", "/api/spaces", nil, 200)["spaces"].([]any); list[0].(map[string]any)["artifacts"].(float64) != 0 {
+		t.Errorf("artifacts left in the space = %v", list)
 	}
 }
 

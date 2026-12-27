@@ -77,7 +77,8 @@ func (s *Server) listArtifacts(w http.ResponseWriter, r *http.Request, p domain.
 }
 
 func (s *Server) deleteArtifact(w http.ResponseWriter, r *http.Request, p domain.Principal) {
-	if err := s.Artifacts.Delete(r.Context(), p, r.PathValue("id")); err != nil {
+	// ?files also moves the folder it was frozen from to the trash.
+	if err := s.Artifacts.Delete(r.Context(), p, r.PathValue("id"), r.URL.Query().Has("files")); err != nil {
 		s.fail(w, r, err)
 		return
 	}

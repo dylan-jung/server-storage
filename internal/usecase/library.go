@@ -639,7 +639,9 @@ func (l *Library) Trash(ctx context.Context, p domain.Principal, ids []domain.No
 		if err := writeIn(p, chain, true); err != nil {
 			return err
 		}
-		if domain.Sealed(chain[1:]) || n.SealedAt != nil && p.ViaToken {
+		// What is frozen goes whole or not at all: nothing inside it can be
+		// removed on its own.
+		if domain.Sealed(chain[1:]) {
 			return fmt.Errorf("%w: this is sealed and can no longer be changed, only deleted whole", domain.ErrSealed)
 		}
 		n.TrashedAt = &now
