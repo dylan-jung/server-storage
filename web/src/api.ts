@@ -31,6 +31,8 @@ export interface Artifact {
   createdAt: number;
   /** What it belongs to in the service that stored it: a project, a note. */
   context?: { kind: string; id: string; name: string }[];
+  /** The key it came in through; absent when the owner made it. */
+  storedBy?: { id: string; name: string };
 }
 
 /** The part of the library one connected service fills. */

@@ -12,7 +12,7 @@ import (
 
 type Artifacts struct{ db *sql.DB }
 
-const artifactCols = "id, title, path, digest, manifest, files, bytes, created_at, deleted_at, node, context"
+const artifactCols = "id, title, path, digest, manifest, files, bytes, created_at, deleted_at, node, context, stored_by, stored_by_name"
 
 func scanArtifact(row scanner) (domain.Artifact, error) {
 	var (
@@ -22,7 +22,7 @@ func scanArtifact(row scanner) (domain.Artifact, error) {
 		created  int64
 		deleted  sql.NullInt64
 	)
-	err := row.Scan(&b.ID, &b.Title, &b.Path, &b.Digest, &manifest, &b.Files, &b.Bytes, &created, &deleted, &b.Node, &belongs)
+	err := row.Scan(&b.ID, &b.Title, &b.Path, &b.Digest, &manifest, &b.Files, &b.Bytes, &created, &deleted, &b.Node, &belongs, &b.StoredBy.TokenID, &b.StoredBy.Name)
 	if err != nil {
 		return domain.Artifact{}, mapErr(err)
 	}
@@ -37,8 +37,8 @@ func (r *Artifacts) Insert(ctx context.Context, b domain.Artifact, files []domai
 		return err
 	}
 	defer tx.Rollback()
-	_, err = tx.ExecContext(ctx, `INSERT INTO artifacts (`+artifactCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		b.ID, b.Title, b.Path, b.Digest, string(b.Manifest), b.Files, b.Bytes, ms(b.CreatedAt), msPtr(b.DeletedAt), b.Node, contextJSON(b.Context))
+	_, err = tx.ExecContext(ctx, `INSERT INTO artifacts (`+artifactCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		b.ID, b.Title, b.Path, b.Digest, string(b.Manifest), b.Files, b.Bytes, ms(b.CreatedAt), msPtr(b.DeletedAt), b.Node, contextJSON(b.Context), b.StoredBy.TokenID, b.StoredBy.Name)
 	if err != nil {
 		return mapErr(err)
 	}

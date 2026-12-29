@@ -107,4 +107,6 @@ type UploadTicket struct {
 	CreatedAt  time.Time
 	ExpiresAt  time.Time
 	FinishedAt *time.Time
+	// IssuedBy is the key that handed the ticket out.
+	IssuedBy Storer
 }

@@ -185,7 +185,10 @@ request that freezes (`POST /api/bundles`, a ticket's `finish`). It is kept
 beside the frozen content, not in it, so it can be corrected later with
 `PATCH /api/bundles/<id>` when a name changes or a thing moves; the address
 and the content stay. `GET /api/bundles?context=<id>` lists what belongs to
-one thing. A service is therefore free to store under paths made of ids only,
+one thing. Each artifact also carries `storedBy`, the key it came in
+through (`{id, name}`, the name as it was then): the key that froze it, or the
+one that handed out its upload ticket. It is absent when the owner made it
+signed in. A service is therefore free to store under paths made of ids only,
 such as `<space>/<upload id>`.
 
 ### Signing in through a sign-in service

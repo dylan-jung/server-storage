@@ -144,6 +144,10 @@ var migrations = []string{
 	CREATE INDEX artifacts_node ON artifacts(node);
 	CREATE INDEX artifact_files_blob ON artifact_files(blob_key);`,
 	`ALTER TABLE artifacts ADD COLUMN context TEXT NOT NULL DEFAULT '[]';`,
+	`ALTER TABLE artifacts ADD COLUMN stored_by TEXT NOT NULL DEFAULT '';
+	ALTER TABLE artifacts ADD COLUMN stored_by_name TEXT NOT NULL DEFAULT '';
+	ALTER TABLE upload_tickets ADD COLUMN issued_by TEXT NOT NULL DEFAULT '';
+	ALTER TABLE upload_tickets ADD COLUMN issued_by_name TEXT NOT NULL DEFAULT '';`,
 }
 
 type DB struct {

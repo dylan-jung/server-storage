@@ -159,5 +159,5 @@ func (t *Tokens) Authenticate(ctx context.Context, secret string) domain.Princip
 	if rec.LastUsedAt == nil || now.Sub(*rec.LastUsedAt) > time.Minute {
 		_ = t.Tokens.Touch(ctx, rec.ID, now)
 	}
-	return domain.Principal{Kind: domain.PrincipalAdmin, UserID: "token:" + rec.ID, ViaToken: true, ReadOnly: rec.ReadOnly, Publish: rec.Publish, Issue: rec.Issue, IssuePrefix: rec.IssuePrefix, Scope: rec.Scope, Label: rec.Name, ExpiresAt: rec.ExpiresAt}
+	return domain.Principal{Kind: domain.PrincipalAdmin, UserID: "token:" + rec.ID, ViaToken: true, ReadOnly: rec.ReadOnly, Publish: rec.Publish, Issue: rec.Issue, IssuePrefix: rec.IssuePrefix, Scope: rec.Scope, Label: rec.Name, ExpiresAt: rec.ExpiresAt, TokenID: rec.ID}
 }
