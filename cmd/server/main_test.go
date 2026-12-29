@@ -609,8 +609,8 @@ func TestArtifacts(t *testing.T) {
 	if res, body := bot.do("GET", "/a/"+id+"/raw/table.csv", nil, "Range", "bytes=2-4"); res.StatusCode != 206 || string(body) != "b\n1" {
 		t.Errorf("range = %d %q", res.StatusCode, body)
 	}
-	if res, _ := bot.do("GET", "/a/"+id+"/raw/page.html", nil); res.Header.Get("Content-Security-Policy") != "sandbox" {
-		t.Errorf("html must be sandboxed: %q", res.Header.Get("Content-Security-Policy"))
+	if res, _ := bot.do("GET", "/a/"+id+"/raw/page.html", nil); res.Header.Get("Content-Security-Policy") != "sandbox allow-scripts allow-downloads" {
+		t.Errorf("html runs its scripts, but without our origin: %q", res.Header.Get("Content-Security-Policy"))
 	}
 	if res, _ := bot.do("OPTIONS", "/a/"+id+"/raw/table.csv", nil, "Origin", "https://labbook.example", "Access-Control-Request-Method", "GET", "Access-Control-Request-Headers", "range"); res.StatusCode != 204 || !strings.Contains(res.Header.Get("Access-Control-Allow-Headers"), "Range") {
 		t.Errorf("preflight = %d %v", res.StatusCode, res.Header)

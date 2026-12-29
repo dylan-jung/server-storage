@@ -155,9 +155,12 @@ func (s *Server) artifactRaw(w http.ResponseWriter, r *http.Request) {
 	base, _, _ := mime.ParseMediaType(f.ContentType)
 	for _, t := range activeTypes {
 		if base == t {
-			// Opened directly this would be a page of our site; give it no
-			// origin and no scripts. An <img> of an svg is unaffected.
-			h.Set("Content-Security-Policy", "sandbox")
+			// Opened directly this would be a page of our site. Its scripts
+			// may run, since a chart is often a page that draws itself, but
+			// without an origin: they cannot read this site's cookies or
+			// storage, and a request they send here goes without the login.
+			// No forms, pop-ups or leaving the tab; saving a file is allowed.
+			h.Set("Content-Security-Policy", "sandbox allow-scripts allow-downloads")
 		}
 	}
 	kind := "inline"
