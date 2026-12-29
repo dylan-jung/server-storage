@@ -75,7 +75,8 @@ stored each artifact.
 1. Keys: master key and connection tokens with `write`. (Server side done on
    the working branch; screens not yet.)
 2. Remove the Published page and the seal request; a folder is frozen only
-   inside a space.
+   inside a space. (Done: freezing and upload tickets answer 400 outside
+   every space. Artifacts made before that stay where they are.)
 3. Words in the code follow this file: `Connection` (with its space) and
    `Artifact`, from the domain out to the tables and the web app. (Done. The
    HTTP paths `/api/spaces` and `/api/bundles` and the `"bundles"` key keep

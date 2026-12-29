@@ -139,10 +139,12 @@ read from the `description` and `metrics` of its `manifest.json`.
 
 A **bundle** is a frozen copy of a folder (or one file). It keeps the content
 as it was, whatever later happens to the files it was made from; anyone who has
-its address can read it without logging in; it has no expiry.
+its address can read it without logging in; it has no expiry. It is made only
+inside the space of a connected service: the path starts with the space, and
+freezing or asking for an upload ticket anywhere else answers 400.
 
 ```
-POST   /api/bundles {"path": "project/experiment/run", "title": "..."}   (token)
+POST   /api/bundles {"path": "space/run", "title": "..."}   (token)
        -> 201 {"id", "url", "manifestUrl", "sha256", "createdAt", "files", "bytes"}
           200 with the existing bundle when the same content was already frozen
 GET    /api/bundles                 list (token)
@@ -169,7 +171,7 @@ and each file's `mediaType`, `size`, `sha256` come from the server. A manifest
 that describes a file that is not there is refused. Bundles share stored content
 with the library instead of copying it, and what they hold counts toward the quota.
 
-`cabinet.py publish <folder> --to project/experiment/run --title "..."`
+`cabinet.py publish <folder> --to space/run --title "..."`
 uploads, writes the manifest, freezes and prints the address; `fetch <address>
 <folder>` downloads and verifies a bundle without a token; `login` saves the
 address and token in `~/.config/cabinet/config.json`.

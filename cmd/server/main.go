@@ -102,7 +102,7 @@ func compose(ctx context.Context, cfg config.Config) (*app, error) {
 		close:  func() { closeBlobs(); db.Close() },
 	}
 	a.artifacts = &usecase.Artifacts{
-		Library: a.library, Artifacts: db.Artifacts(), Refs: db.Artifacts(),
+		Library: a.library, Artifacts: db.Artifacts(), Refs: db.Artifacts(), Connections: db.Connections(),
 		Blobs: blobs, Secrets: secrets, Clock: clock,
 	}
 	a.uploads = &usecase.Uploads{Library: a.library, Artifacts: a.artifacts, Tickets: db.Tickets(), Secrets: secrets, Clock: clock}

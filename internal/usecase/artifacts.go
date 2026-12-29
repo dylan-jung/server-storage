@@ -29,10 +29,13 @@ const (
 type Artifacts struct {
 	Library   *Library
 	Artifacts port.ArtifactRepository
-	Refs      port.BlobRefs
-	Blobs     port.BlobStore
-	Secrets   port.Secrets
-	Clock     port.Clock
+	// Connections says where the spaces are: an artifact is made only
+	// inside one.
+	Connections port.ConnectionRepository
+	Refs        port.BlobRefs
+	Blobs       port.BlobStore
+	Secrets     port.Secrets
+	Clock       port.Clock
 }
 
 type NewArtifact struct {
@@ -119,6 +122,31 @@ func (b *Artifacts) Describe(ctx context.Context, p domain.Principal, id string,
 	return a, b.Artifacts.SetContext(ctx, id, belongs)
 }
 
+// ErrOutsideSpace is what freezing answers outside every space.
+var ErrOutsideSpace = fmt.Errorf("%w: an artifact is made inside the space of a connected service; choose a file or folder in one", domain.ErrInvalid)
+
+// inSpace checks that the node lies inside a connection's space, below its
+// top folder. An artifact always belongs to a connection: that is what says
+// whose it is, who may delete it and which limit it counts against.
+func (b *Artifacts) inSpace(ctx context.Context, id domain.NodeID) error {
+	chain, err := b.Library.Nodes.Chain(ctx, id)
+	if err != nil {
+		return err
+	}
+	conns, err := b.Connections.List(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range chain[1:] {
+		for _, c := range conns {
+			if n.ID == c.Root {
+				return nil
+			}
+		}
+	}
+	return ErrOutsideSpace
+}
+
 func (b *Artifacts) freeze(ctx context.Context, p domain.Principal, in NewArtifact) (domain.Artifact, bool, error) {
 	if !domain.CanPublish(p) {
 		if p.Kind == domain.PrincipalAnonymous {
@@ -131,6 +159,9 @@ func (b *Artifacts) freeze(ctx context.Context, p domain.Principal, in NewArtifa
 	}
 	id, err := b.Library.Resolve(ctx, p, domain.RootID, in.Path)
 	if err != nil {
+		return domain.Artifact{}, false, err
+	}
+	if err := b.inSpace(ctx, id); err != nil {
 		return domain.Artifact{}, false, err
 	}
 	entries, err := b.Library.Archive(ctx, p, []domain.NodeID{id})
