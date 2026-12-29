@@ -56,6 +56,25 @@ func (u *Uploads) Issue(ctx context.Context, p domain.Principal, path []string, 
 	case ttl < 0 || ttl > MaxTicketTTL:
 		return domain.UploadTicket{}, "", fmt.Errorf("%w: an upload may stay open for at most %s", domain.ErrInvalid, MaxTicketTTL)
 	}
+	// A ticket ends in an artifact, and those are made only inside a space.
+	top, err := u.Library.Resolve(ctx, system, domain.RootID, path[:1])
+	if errors.Is(err, domain.ErrNotFound) || (err == nil && len(path) < 2) {
+		return domain.UploadTicket{}, "", ErrOutsideSpace
+	}
+	if err != nil {
+		return domain.UploadTicket{}, "", err
+	}
+	conns, err := u.Artifacts.Connections.List(ctx)
+	if err != nil {
+		return domain.UploadTicket{}, "", err
+	}
+	inside := false
+	for _, c := range conns {
+		inside = inside || c.Root == top
+	}
+	if !inside {
+		return domain.UploadTicket{}, "", ErrOutsideSpace
+	}
 	// A ticket ends in a public artifact of everything in its folder, so the
 	// folder must start empty: otherwise it could publish files it never sent.
 	parent, err := u.Library.EnsureFolders(ctx, system, domain.RootID, path[:len(path)-1])

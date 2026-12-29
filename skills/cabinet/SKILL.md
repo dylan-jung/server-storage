@@ -56,7 +56,7 @@ When results are finished and will be cited (in a lab notebook, a report, a
 message), do not just `put` them: `publish` them.
 
 ```sh
-$S publish ./out --to "vision models/aug-sweep/run-7" --title "Augmentation sweep" \
+$S publish ./out --to "my-agent/aug-sweep-run-7" --title "Augmentation sweep" \
    --description "Compares three augmentation strengths; medium wins by 5 points." \
    --metrics ./metrics.json --params ./params.json \
    --desc "figures/acc.png=Accuracy for the three settings" \
@@ -76,9 +76,13 @@ So it is safe to write into notes. For a labbook note, add a line with only
 `[title](address)` under the claim it supports. One file inside the bundle is
 `<address>/raw/<path>`; the machine-readable list is `<address>/manifest.json`.
 
-`--to` is `<project>/<experiment>/<run>`; use the names the project already
-uses (`$S ls` shows them) and a new run name for every new result. `publish`
-also takes a single file instead of a folder.
+`--to` is `<space>/<run>`. The first part must be the space of a connected
+service: results are kept only there, and the server answers 400 for any
+other folder. With a key of one service, that is its space (the one
+folder `$S ls` shows). With a master key, use the space the user names; if there is none
+for this work, ask the user to connect one on the Settings page. Use a new
+run name for every new result. `publish` also takes a single file instead of
+a folder.
 
 Put the folder in order **before** publishing; a published bundle cannot be edited:
 
@@ -113,7 +117,7 @@ for path, node in s.walk("builds/42"):
     print(path, node["kind"], node["size"])
 link = s.share("builds/42", expires_in_hours=24)
 
-made = s.publish("./out", "vision models/aug-sweep/run-7", title="Augmentation sweep",
+made = s.publish("./out", "my-agent/aug-sweep-run-7", title="Augmentation sweep",
                  description="…", metrics={"acc": 0.91},
                  descriptions={"figures/acc.png": "Accuracy for the three settings"})
 made["url"]   # https://<server>/a/<id>

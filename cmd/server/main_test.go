@@ -505,6 +505,10 @@ func TestTokensAndPaths(t *testing.T) {
 
 func TestArtifacts(t *testing.T) {
 	admin, bot, _ := start(t)
+	// Artifacts are made inside a space, so the folders used here are spaces.
+	for _, name := range []string{"vision", "x"} {
+		admin.json("POST", "/api/spaces", map[string]any{"name": name}, 201)
+	}
 	_, rw := mint(t, "agent", "write", "")
 	_, ro := mint(t, "viewer", "read", "")
 	put := func(path, content string) {
@@ -624,12 +628,14 @@ func TestArtifacts(t *testing.T) {
 		}
 	}
 
-	// The working copy changes and goes away; the artifact does not.
-	put(run+"/figures/acc.png", "PNG-2 changed")
-	if res, body := bot.do("GET", "/a/"+id+"/raw/figures/acc.png", nil); string(body) != "PNG-1" {
-		t.Errorf("after overwriting the source = %d %q", res.StatusCode, body)
+	// The folder it was made from is fixed too; a changed result is a new
+	// folder and a new artifact. The folders go away; the artifacts do not.
+	if res, _ := bot.do("PUT", "/api/fs/"+run+"/figures/acc.png", strings.NewReader("PNG-2 changed"), "Authorization", rw); res.StatusCode != 409 {
+		t.Errorf("overwriting a file of a frozen folder = %d", res.StatusCode)
 	}
-	code, second := freeze(rw, map[string]any{"path": run, "title": "Aug sweep"})
+	put("vision/aug-sweep/r2/figures/acc.png", "PNG-2 changed")
+	put("vision/aug-sweep/r2/table.csv", "a,b\n1,2\n")
+	code, second := freeze(rw, map[string]any{"path": "vision/aug-sweep/r2", "title": "Aug sweep"})
 	if code != 201 || second["id"] == id {
 		t.Errorf("changed content is a new artifact: %d %v", code, second["id"])
 	}
@@ -638,8 +644,8 @@ func TestArtifacts(t *testing.T) {
 	if res, body := bot.do("GET", "/a/"+id+"/raw/table.csv", nil); res.StatusCode != 200 || string(body) != "a,b\n1,2\n" {
 		t.Errorf("after purging the source = %d %q", res.StatusCode, body)
 	}
-	// Space held only by artifacts still counts: 38 bytes, plus the changed figure (13) once.
-	if used := admin.json("GET", "/api/usage", nil, 200)["bytes"].(float64); used != 38+13 {
+	// Space held only by artifacts still counts: 38 bytes, plus the second run (13 and 8).
+	if used := admin.json("GET", "/api/usage", nil, 200)["bytes"].(float64); used != 38+13+8 {
 		t.Errorf("usage with only artifacts left = %v", used)
 	}
 	if list := admin.json("GET", "/api/bundles", nil, 200)["bundles"].([]any); len(list) != 2 {
@@ -671,17 +677,18 @@ func TestArtifacts(t *testing.T) {
 			t.Errorf("%s after deletion = %d %s", gone, res.StatusCode, body)
 		}
 	}
-	// The second artifact shared table.csv with the first and must still have it.
+	// The second artifact has the same table.csv and must still have it.
 	if res, body := bot.do("GET", "/a/"+second["id"].(string)+"/raw/table.csv", nil); res.StatusCode != 200 || string(body) != "a,b\n1,2\n" {
 		t.Errorf("a blob shared with a deleted artifact = %d %q", res.StatusCode, body)
 	}
-	if used := admin.json("GET", "/api/usage", nil, 200)["bytes"].(float64); used != 13+8+25+1+28 {
+	if used := admin.json("GET", "/api/usage", nil, 200)["bytes"].(float64); used != 13+8+1+28 {
 		t.Errorf("usage after deleting the first artifact = %v", used)
 	}
 }
 
 func TestUploadTickets(t *testing.T) {
-	_, bot, _ := start(t)
+	admin, bot, _ := start(t)
+	admin.json("POST", "/api/spaces", map[string]any{"name": "labbook"}, 201)
 	tok := func(in map[string]any) string {
 		access, _ := in["access"].(string)
 		if access == "" {
@@ -966,7 +973,14 @@ func TestSpaces(t *testing.T) {
 	// artifact of its space, files and all. Lesser tokens and artifacts
 	// elsewhere are out of reach.
 	artID := art["id"].(string)
-	other := admin.json("POST", "/api/bundles", map[string]any{"path": "private", "title": "Mine"}, 201)["id"].(string)
+	// The owner's own folders are not a place for artifacts: only a space is.
+	admin.json("POST", "/api/bundles", map[string]any{"path": "private", "title": "Mine"}, 400)
+	if code, _ := post("/api/uploads", map[string]any{"prefix": "private/run"}, "Authorization", rw); code != 400 {
+		t.Errorf("an upload ticket outside every space = %d", code)
+	}
+	admin.json("POST", "/api/spaces", map[string]any{"name": "elsewhere"}, 201)
+	bot.do("PUT", "/api/fs/elsewhere/run/a.txt", strings.NewReader("theirs"), "Authorization", rw)
+	other := admin.json("POST", "/api/bundles", map[string]any{"path": "elsewhere/run", "title": "Theirs"}, 201)["id"].(string)
 	for _, c := range []struct {
 		what, id, auth string
 		want           int
