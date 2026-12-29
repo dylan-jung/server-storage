@@ -188,7 +188,14 @@ and the content stay. `GET /api/bundles?context=<id>` lists what belongs to
 one thing. Each artifact also carries `storedBy`, the key it came in
 through (`{id, name}`, the name as it was then): the key that froze it, or the
 one that handed out its upload ticket. It is absent when the owner made it
-signed in. A service is therefore free to store under paths made of ids only,
+signed in.
+
+A key of a space may be made with `keepDays` (`POST /api/spaces/<id>/tokens
+{"name", "access", "expiresInDays", "keepDays"}`): each artifact it stores then
+carries `keptUntil`, fixed when it is made, and is deleted with its folder once
+that passes (the folder goes to the trash first, so it can still be restored
+for as long as the trash keeps things). Without it artifacts are kept for
+good. Changing or revoking the key later does not move the date. A service is therefore free to store under paths made of ids only,
 such as `<space>/<upload id>`.
 
 ### Signing in through a sign-in service

@@ -567,6 +567,7 @@ function ArtifactPeek({ node, artifact, onClose, onDelete }: { node: Node; artif
         <dt>Files</dt><dd>{artifact.files} · {formatSize(artifact.bytes)}</dd>
         <dt>Stored</dt><dd>{new Date(artifact.createdAt).toLocaleString()}</dd>
         {artifact.storedBy && <><dt>By key</dt><dd>{artifact.storedBy.name}</dd></>}
+        {artifact.keptUntil && <><dt>Kept until</dt><dd>{new Date(artifact.keptUntil).toLocaleDateString()}</dd></>}
         <dt>Folder</dt><dd>{node.name}</dd>
       </dl>
       <div className="peek-shares">

@@ -90,7 +90,12 @@ type APIToken struct {
 	CreatedAt  time.Time
 	ExpiresAt  *time.Time
 	LastUsedAt *time.Time
+	// KeepDays is how long what this key stores is kept; 0 keeps it for good.
+	KeepDays int
 }
+
+// MaxKeepDays bounds KeepDays.
+const MaxKeepDays = 3650
 
 func (t APIToken) Expired(now time.Time) bool {
 	return t.ExpiresAt != nil && !now.Before(*t.ExpiresAt)
@@ -107,6 +112,8 @@ type UploadTicket struct {
 	CreatedAt  time.Time
 	ExpiresAt  time.Time
 	FinishedAt *time.Time
-	// IssuedBy is the key that handed the ticket out.
+	// IssuedBy is the key that handed the ticket out, and KeepDays what
+	// that key said then about keeping.
 	IssuedBy Storer
+	KeepDays int
 }

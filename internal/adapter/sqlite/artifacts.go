@@ -12,7 +12,7 @@ import (
 
 type Artifacts struct{ db *sql.DB }
 
-const artifactCols = "id, title, path, digest, manifest, files, bytes, created_at, deleted_at, node, context, stored_by, stored_by_name"
+const artifactCols = "id, title, path, digest, manifest, files, bytes, created_at, deleted_at, node, context, stored_by, stored_by_name, kept_until"
 
 func scanArtifact(row scanner) (domain.Artifact, error) {
 	var (
@@ -21,12 +21,14 @@ func scanArtifact(row scanner) (domain.Artifact, error) {
 		belongs  string
 		created  int64
 		deleted  sql.NullInt64
+		kept     sql.NullInt64
 	)
-	err := row.Scan(&b.ID, &b.Title, &b.Path, &b.Digest, &manifest, &b.Files, &b.Bytes, &created, &deleted, &b.Node, &belongs, &b.StoredBy.TokenID, &b.StoredBy.Name)
+	err := row.Scan(&b.ID, &b.Title, &b.Path, &b.Digest, &manifest, &b.Files, &b.Bytes, &created, &deleted, &b.Node, &belongs, &b.StoredBy.TokenID, &b.StoredBy.Name, &kept)
 	if err != nil {
 		return domain.Artifact{}, mapErr(err)
 	}
 	_ = json.Unmarshal([]byte(belongs), &b.Context)
+	b.KeptUntil = fromMsPtr(kept)
 	b.Manifest, b.CreatedAt, b.DeletedAt = []byte(manifest), fromMs(created), fromMsPtr(deleted)
 	return b, nil
 }
@@ -37,8 +39,8 @@ func (r *Artifacts) Insert(ctx context.Context, b domain.Artifact, files []domai
 		return err
 	}
 	defer tx.Rollback()
-	_, err = tx.ExecContext(ctx, `INSERT INTO artifacts (`+artifactCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		b.ID, b.Title, b.Path, b.Digest, string(b.Manifest), b.Files, b.Bytes, ms(b.CreatedAt), msPtr(b.DeletedAt), b.Node, contextJSON(b.Context), b.StoredBy.TokenID, b.StoredBy.Name)
+	_, err = tx.ExecContext(ctx, `INSERT INTO artifacts (`+artifactCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		b.ID, b.Title, b.Path, b.Digest, string(b.Manifest), b.Files, b.Bytes, ms(b.CreatedAt), msPtr(b.DeletedAt), b.Node, contextJSON(b.Context), b.StoredBy.TokenID, b.StoredBy.Name, msPtr(b.KeptUntil))
 	if err != nil {
 		return mapErr(err)
 	}
@@ -62,6 +64,25 @@ func contextJSON(c []domain.Belonging) string {
 	}
 	raw, _ := json.Marshal(c)
 	return string(raw)
+}
+
+// Outstayed lists the live artifacts whose keeping ran out before the time.
+func (r *Artifacts) Outstayed(ctx context.Context, before time.Time) ([]domain.Artifact, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT `+artifactCols+` FROM artifacts
+		WHERE deleted_at IS NULL AND kept_until IS NOT NULL AND kept_until <= ? ORDER BY kept_until LIMIT 200`, ms(before))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []domain.Artifact
+	for rows.Next() {
+		a, err := scanArtifact(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
 }
 
 func (r *Artifacts) SetContext(ctx context.Context, id string, c []domain.Belonging) error {

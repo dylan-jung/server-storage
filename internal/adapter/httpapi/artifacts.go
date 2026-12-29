@@ -26,6 +26,8 @@ type artifactDTO struct {
 	Context []domain.Belonging `json:"context"`
 	// StoredBy is the key it came in through; absent when the owner made it.
 	StoredBy *domain.Storer `json:"storedBy,omitempty"`
+	// KeptUntil is when it will be deleted; absent = kept for good.
+	KeptUntil string `json:"keptUntil,omitempty"`
 }
 
 func storer(a domain.Artifact) *domain.Storer {
@@ -41,8 +43,13 @@ func (s *Server) toArtifact(r *http.Request, b domain.Artifact) artifactDTO {
 		scheme = "https"
 	}
 	base := scheme + "://" + r.Host + "/a/" + b.ID
+	kept := ""
+	if b.KeptUntil != nil {
+		kept = b.KeptUntil.UTC().Format("2006-01-02T15:04:05Z")
+	}
 	return artifactDTO{
-		ID: b.ID, URL: base, ManifestURL: base + "/" + usecase.ManifestName, SHA256: b.Digest,
+		KeptUntil: kept,
+		ID:        b.ID, URL: base, ManifestURL: base + "/" + usecase.ManifestName, SHA256: b.Digest,
 		CreatedAt: b.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"), Files: b.Files, Bytes: b.Bytes,
 		Title: b.Title, Path: b.Path, Context: append([]domain.Belonging{}, b.Context...), StoredBy: storer(b),
 	}

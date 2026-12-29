@@ -82,7 +82,8 @@ stored each artifact.
    HTTP paths `/api/spaces` and `/api/bundles` and the `"bundles"` key keep
    their names for now, because clients read them.)
 4. Token policy: record who stored what (done: each artifact keeps the key
-   it came in through), then read scope and keeping.
+   it came in through), keeping (done: a key may say for how many days what
+   it stores is kept; the date is fixed on each artifact), then read scope.
 5. Screens: a proposal on the design canvas first.
 
 ## Still open

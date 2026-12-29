@@ -11,7 +11,7 @@ import (
 
 type Tickets struct{ db *sql.DB }
 
-const ticketCols = "id, ticket_hash, folder, path, files, created_at, expires_at, finished_at, issued_by, issued_by_name"
+const ticketCols = "id, ticket_hash, folder, path, files, created_at, expires_at, finished_at, issued_by, issued_by_name, keep_days"
 
 func scanTicket(row scanner) (domain.UploadTicket, error) {
 	var (
@@ -19,14 +19,14 @@ func scanTicket(row scanner) (domain.UploadTicket, error) {
 		created, expires int64
 		finished         sql.NullInt64
 	)
-	err := row.Scan(&t.ID, &t.TicketHash, &t.Folder, &t.Path, &t.Files, &created, &expires, &finished, &t.IssuedBy.TokenID, &t.IssuedBy.Name)
+	err := row.Scan(&t.ID, &t.TicketHash, &t.Folder, &t.Path, &t.Files, &created, &expires, &finished, &t.IssuedBy.TokenID, &t.IssuedBy.Name, &t.KeepDays)
 	t.CreatedAt, t.ExpiresAt, t.FinishedAt = fromMs(created), fromMs(expires), fromMsPtr(finished)
 	return t, mapErr(err)
 }
 
 func (r *Tickets) Insert(ctx context.Context, t domain.UploadTicket) error {
-	_, err := r.db.ExecContext(ctx, `INSERT INTO upload_tickets (`+ticketCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		t.ID, t.TicketHash, t.Folder, t.Path, t.Files, ms(t.CreatedAt), ms(t.ExpiresAt), msPtr(t.FinishedAt), t.IssuedBy.TokenID, t.IssuedBy.Name)
+	_, err := r.db.ExecContext(ctx, `INSERT INTO upload_tickets (`+ticketCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		t.ID, t.TicketHash, t.Folder, t.Path, t.Files, ms(t.CreatedAt), ms(t.ExpiresAt), msPtr(t.FinishedAt), t.IssuedBy.TokenID, t.IssuedBy.Name, t.KeepDays)
 	return mapErr(err)
 }
 

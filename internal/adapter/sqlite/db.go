@@ -148,6 +148,10 @@ var migrations = []string{
 	ALTER TABLE artifacts ADD COLUMN stored_by_name TEXT NOT NULL DEFAULT '';
 	ALTER TABLE upload_tickets ADD COLUMN issued_by TEXT NOT NULL DEFAULT '';
 	ALTER TABLE upload_tickets ADD COLUMN issued_by_name TEXT NOT NULL DEFAULT '';`,
+	`ALTER TABLE api_tokens ADD COLUMN keep_days INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE upload_tickets ADD COLUMN keep_days INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE artifacts ADD COLUMN kept_until INTEGER;
+	CREATE INDEX artifacts_kept_until ON artifacts(kept_until) WHERE kept_until IS NOT NULL;`,
 }
 
 type DB struct {
