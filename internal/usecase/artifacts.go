@@ -43,6 +43,9 @@ type NewArtifact struct {
 	Title string
 	// Context, when given, says what the artifact belongs to.
 	Context []domain.Belonging
+	// StoredBy, when set, is recorded instead of the caller's own key: a
+	// ticket is finished by nobody in particular, on behalf of its issuer.
+	StoredBy *domain.Storer
 }
 
 var artifactKinds = map[string][]string{
@@ -222,7 +225,10 @@ func (b *Artifacts) freeze(ctx context.Context, p domain.Principal, in NewArtifa
 	now := b.Clock.Now()
 	artifact := domain.Artifact{
 		ID: b.Secrets.NewToken(), Title: title, Path: strings.Join(in.Path, "/"), Digest: digest, Node: id,
-		Files: len(files), Bytes: total, CreatedAt: now,
+		Files: len(files), Bytes: total, CreatedAt: now, StoredBy: p.Storer(),
+	}
+	if in.StoredBy != nil {
+		artifact.StoredBy = *in.StoredBy
 	}
 	if artifact.Manifest, err = buildManifest(given, artifact, in.Path, files); err != nil {
 		return domain.Artifact{}, false, err

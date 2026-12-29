@@ -33,6 +33,24 @@ type Principal struct {
 	// ExpiresAt is when the token behind this principal runs out, if it does.
 	ExpiresAt *time.Time
 	Label     string
+	// TokenID is the token in use, when there is one.
+	TokenID string
+}
+
+// A Storer names the key through which something was stored. The name is
+// kept as it was then, so it still reads after the key is revoked. Empty
+// means the owner did it, signed in.
+type Storer struct {
+	TokenID string `json:"id"`
+	Name    string `json:"name"`
+}
+
+// Storer says through which key this caller acts.
+func (p Principal) Storer() Storer {
+	if !p.ViaToken {
+		return Storer{}
+	}
+	return Storer{TokenID: p.TokenID, Name: p.Label}
 }
 
 func Anonymous() Principal { return Principal{Kind: PrincipalAnonymous} }

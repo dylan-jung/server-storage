@@ -81,7 +81,8 @@ stored each artifact.
    `Artifact`, from the domain out to the tables and the web app. (Done. The
    HTTP paths `/api/spaces` and `/api/bundles` and the `"bundles"` key keep
    their names for now, because clients read them.)
-4. Token policy: record who stored what, then read scope and keeping.
+4. Token policy: record who stored what (done: each artifact keeps the key
+   it came in through), then read scope and keeping.
 5. Screens: a proposal on the design canvas first.
 
 ## Still open

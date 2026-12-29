@@ -24,6 +24,15 @@ type artifactDTO struct {
 	Path        string `json:"path"`
 	// Context is what the artifact belongs to, as its service said.
 	Context []domain.Belonging `json:"context"`
+	// StoredBy is the key it came in through; absent when the owner made it.
+	StoredBy *domain.Storer `json:"storedBy,omitempty"`
+}
+
+func storer(a domain.Artifact) *domain.Storer {
+	if a.StoredBy == (domain.Storer{}) {
+		return nil
+	}
+	return &a.StoredBy
 }
 
 func (s *Server) toArtifact(r *http.Request, b domain.Artifact) artifactDTO {
@@ -35,7 +44,7 @@ func (s *Server) toArtifact(r *http.Request, b domain.Artifact) artifactDTO {
 	return artifactDTO{
 		ID: b.ID, URL: base, ManifestURL: base + "/" + usecase.ManifestName, SHA256: b.Digest,
 		CreatedAt: b.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"), Files: b.Files, Bytes: b.Bytes,
-		Title: b.Title, Path: b.Path, Context: append([]domain.Belonging{}, b.Context...),
+		Title: b.Title, Path: b.Path, Context: append([]domain.Belonging{}, b.Context...), StoredBy: storer(b),
 	}
 }
 

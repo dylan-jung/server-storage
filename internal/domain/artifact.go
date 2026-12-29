@@ -27,6 +27,9 @@ type Artifact struct {
 	// Context says what the artifact belongs to where it came from. Unlike
 	// the content it may be corrected later: names change, things move.
 	Context []Belonging
+	// StoredBy is the key that made it: the one that froze the folder, or
+	// the one that handed out the upload ticket it came through.
+	StoredBy Storer
 }
 
 // A Belonging names one thing an artifact belongs to in the service that

@@ -899,6 +899,11 @@ func TestSpaces(t *testing.T) {
 	}
 	// What it belongs to is kept beside the content, found by id, and can be
 	// corrected without touching the content or the address.
+	// The artifact remembers the key it came in through: the one that handed
+	// out the ticket.
+	if by, _ := frozen["storedBy"].(map[string]any); by == nil || by["name"] != "server" || by["id"] == "" {
+		t.Errorf("stored by = %v", frozen["storedBy"])
+	}
 	if c := frozen["context"].([]any); len(c) != 2 || c[1].(map[string]any)["name"] != "First try" {
 		t.Errorf("context after freezing = %v", frozen["context"])
 	}
