@@ -157,7 +157,7 @@ func run(log *slog.Logger) error {
 	}
 
 	if cfg.TrashRetention > 0 {
-		go housekeeping(ctx, log, a.library, a.uploads, cfg.TrashRetention)
+		go housekeeping(ctx, log, a.library, a.uploads, a.artifacts, cfg.TrashRetention)
 	}
 
 	api := a.api(log)
@@ -192,7 +192,7 @@ func run(log *slog.Logger) error {
 }
 
 // housekeeping permanently deletes what has outstayed the trash retention.
-func housekeeping(ctx context.Context, log *slog.Logger, lib *usecase.Library, uploads *usecase.Uploads, keep time.Duration) {
+func housekeeping(ctx context.Context, log *slog.Logger, lib *usecase.Library, uploads *usecase.Uploads, artifacts *usecase.Artifacts, keep time.Duration) {
 	tick := time.NewTicker(10 * time.Minute)
 	defer tick.Stop()
 	for {
@@ -200,6 +200,13 @@ func housekeeping(ctx context.Context, log *slog.Logger, lib *usecase.Library, u
 			log.Error("upload cleanup failed", "err", err)
 		} else if n > 0 {
 			log.Info("abandoned uploads moved to the trash", "count", n)
+		}
+		// Before the trash is emptied, so what goes today is recoverable
+		// for as long as anything in the trash is.
+		if n, err := artifacts.Expire(ctx, time.Now()); err != nil {
+			log.Error("artifact keeping failed", "err", err)
+		} else if n > 0 {
+			log.Info("artifacts past their keeping deleted", "count", n)
 		}
 		if n, err := lib.PurgeExpired(ctx, keep); err != nil {
 			log.Error("trash cleanup failed", "err", err)

@@ -214,7 +214,7 @@ func (c *Connect) Claim(ctx context.Context, id, secret string) (out Claimed, pe
 	if err != nil {
 		return Claimed{}, false, err
 	}
-	rec, token, err := c.Connections.NewToken(ctx, connector, space.ID, req.Service, req.Granted, req.TokenTTL)
+	rec, token, err := c.Connections.NewToken(ctx, connector, space.ID, req.Service, req.Granted, req.TokenTTL, 0)
 	if err != nil {
 		return Claimed{}, false, err
 	}

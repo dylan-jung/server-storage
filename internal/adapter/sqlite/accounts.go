@@ -146,7 +146,7 @@ func (r *Shares) CountDownload(ctx context.Context, token string) error {
 
 type Tokens struct{ db *sql.DB }
 
-const tokenCols = `id, name, token_hash, read_only, created_at, expires_at, last_used_at, publish, issue, issue_prefix, scope`
+const tokenCols = `id, name, token_hash, read_only, created_at, expires_at, last_used_at, publish, issue, issue_prefix, scope, keep_days`
 
 func scanToken(row scanner) (domain.APIToken, error) {
 	var (
@@ -154,14 +154,14 @@ func scanToken(row scanner) (domain.APIToken, error) {
 		created       int64
 		expires, used sql.NullInt64
 	)
-	err := row.Scan(&t.ID, &t.Name, &t.TokenHash, &t.ReadOnly, &created, &expires, &used, &t.Publish, &t.Issue, &t.IssuePrefix, &t.Scope)
+	err := row.Scan(&t.ID, &t.Name, &t.TokenHash, &t.ReadOnly, &created, &expires, &used, &t.Publish, &t.Issue, &t.IssuePrefix, &t.Scope, &t.KeepDays)
 	t.CreatedAt, t.ExpiresAt, t.LastUsedAt = fromMs(created), fromMsPtr(expires), fromMsPtr(used)
 	return t, mapErr(err)
 }
 
 func (r *Tokens) Insert(ctx context.Context, t domain.APIToken) error {
-	_, err := r.db.ExecContext(ctx, `INSERT INTO api_tokens (`+tokenCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		t.ID, t.Name, t.TokenHash, t.ReadOnly, ms(t.CreatedAt), msPtr(t.ExpiresAt), msPtr(t.LastUsedAt), t.Publish, t.Issue, t.IssuePrefix, t.Scope)
+	_, err := r.db.ExecContext(ctx, `INSERT INTO api_tokens (`+tokenCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		t.ID, t.Name, t.TokenHash, t.ReadOnly, ms(t.CreatedAt), msPtr(t.ExpiresAt), msPtr(t.LastUsedAt), t.Publish, t.Issue, t.IssuePrefix, t.Scope, t.KeepDays)
 	return mapErr(err)
 }
 

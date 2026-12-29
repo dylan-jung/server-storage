@@ -33,6 +33,8 @@ export interface Artifact {
   context?: { kind: string; id: string; name: string }[];
   /** The key it came in through; absent when the owner made it. */
   storedBy?: { id: string; name: string };
+  /** When it will be deleted, in ms; absent when it is kept for good. */
+  keptUntil?: number;
 }
 
 /** The part of the library one connected service fills. */
@@ -194,7 +196,7 @@ export const api = {
   listSpaces: () => request<{ spaces: Space[] }>('GET', '/api/spaces'),
   createSpace: (name: string, quotaMB: number) => request<Space>('POST', '/api/spaces', { name, quotaMB }),
   spaceTokens: (id: string) => request<{ tokens: ApiToken[] }>('GET', `/api/spaces/${id}/tokens`),
-  createSpaceToken: (id: string, input: { name: string; access: TokenAccess; expiresInDays: number }) =>
+  createSpaceToken: (id: string, input: { name: string; access: TokenAccess; expiresInDays: number; keepDays?: number }) =>
     request<ApiToken>('POST', `/api/spaces/${id}/tokens`, input),
   updateSpace: (id: string, quotaMB: number) => request<void>('PATCH', `/api/spaces/${id}`, { quotaMB }),
   connectRequest: (id: string) => request<ConnectRequest>('GET', `/api/connect/requests/${id}`),
@@ -245,6 +247,8 @@ export function upload(parent: string, name: string, body: Blob | string, opts: 
 export type TokenAccess = 'read' | 'publish' | 'issue' | 'write';
 
 export interface ApiToken {
+  /** How long what the key stores is kept, in days; 0 = for good. */
+  keepDays?: number;
   /** The service space the token is confined to, if any. */
   space?: string;
   id: string;

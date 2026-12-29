@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dylan-jung/cabinet/internal/domain"
 	"github.com/dylan-jung/cabinet/internal/infra/config"
@@ -1016,6 +1017,63 @@ func TestSpaces(t *testing.T) {
 
 // A service is connected by one approval: it asks, the owner decides, and it
 // collects its token once. No person carries the token.
+// A key may say how long what it stores is kept. The date is fixed on each
+// artifact when it is made; when it passes, the artifact and its folder go.
+func TestKeeping(t *testing.T) {
+	admin, bot, _ := start(t)
+	made := admin.json("POST", "/api/spaces", map[string]any{"name": "labbook"}, 201)
+	tokens := "/api/spaces/" + made["id"].(string) + "/tokens"
+	admin.json("POST", tokens, map[string]any{"name": "bad", "access": "issue", "keepDays": -1}, 400)
+	short := admin.json("POST", tokens, map[string]any{"name": "scratch", "access": "issue", "keepDays": 30}, 201)
+	if short["keepDays"].(float64) != 30 {
+		t.Errorf("key = %v", short)
+	}
+	forever := admin.json("POST", tokens, map[string]any{"name": "results", "access": "issue"}, 201)
+	store := func(key map[string]any, folder string) map[string]any {
+		t.Helper()
+		auth := "Bearer " + key["token"].(string)
+		res, body := bot.do("POST", "/api/uploads", strings.NewReader(`{"prefix":"labbook/`+folder+`"}`), "Content-Type", "application/json", "Authorization", auth)
+		var ticket map[string]any
+		json.Unmarshal(body, &ticket)
+		if res.StatusCode != 201 {
+			t.Fatalf("ticket = %d %s", res.StatusCode, body)
+		}
+		put := ticket["putUrl"].(string)
+		put = put[strings.Index(put, "/u/"):]
+		bot.do("PUT", put+"a.txt", strings.NewReader(folder))
+		res, body = bot.do("POST", put+"finish", nil)
+		var art map[string]any
+		json.Unmarshal(body, &art)
+		if res.StatusCode != 201 {
+			t.Fatalf("finish = %d %s", res.StatusCode, body)
+		}
+		return art
+	}
+	temp, kept := store(short, "scratch-1"), store(forever, "final-1")
+	until, err := time.Parse(time.RFC3339, temp["keptUntil"].(string))
+	if err != nil || until.Before(time.Now().AddDate(0, 0, 29)) || until.After(time.Now().AddDate(0, 0, 31)) {
+		t.Errorf("kept until = %v %v", temp["keptUntil"], err)
+	}
+	if _, has := kept["keptUntil"]; has {
+		t.Errorf("a key without keeping must not date its artifacts: %v", kept)
+	}
+	ctx := context.Background()
+	if n, err := lastApp.artifacts.Expire(ctx, time.Now().AddDate(0, 0, 29)); n != 0 || err != nil {
+		t.Errorf("before the date: %d %v", n, err)
+	}
+	if n, err := lastApp.artifacts.Expire(ctx, time.Now().AddDate(0, 0, 31)); n != 1 || err != nil {
+		t.Errorf("after the date: %d %v", n, err)
+	}
+	if res, _ := bot.do("GET", "/a/"+temp["id"].(string)+"/manifest.json", nil); res.StatusCode != 410 {
+		t.Errorf("the dated artifact after its date = %d", res.StatusCode)
+	}
+	if res, _ := bot.do("GET", "/a/"+kept["id"].(string)+"/manifest.json", nil); res.StatusCode != 200 {
+		t.Errorf("the artifact kept for good = %d", res.StatusCode)
+	}
+	admin.json("GET", "/api/fs/labbook/scratch-1?stat", nil, 404)
+	admin.json("GET", "/api/fs/labbook/final-1?stat", nil, 200)
+}
+
 func TestConnectByApproval(t *testing.T) {
 	admin, svc, _ := start(t)
 	post := func(c *client, path, body string, auth ...string) (int, map[string]any) {

@@ -150,12 +150,14 @@ type tokenDTO struct {
 	ExpiresAt  int64  `json:"expiresAt,omitempty"`
 	LastUsedAt int64  `json:"lastUsedAt,omitempty"`
 	Expired    bool   `json:"expired"`
+	// KeepDays: how long what the key stores is kept; 0 = for good.
+	KeepDays int `json:"keepDays"`
 	// Token is present only in the reply that creates it.
 	Token string `json:"token,omitempty"`
 }
 
 func toToken(t domain.APIToken, expired bool) tokenDTO {
-	dto := tokenDTO{ID: t.ID, Name: t.Name, ReadOnly: t.ReadOnly, Access: domain.AccessLevel(t.ReadOnly, t.Publish, t.Issue), UploadsBelow: t.IssuePrefix, CreatedAt: t.CreatedAt.UnixMilli(), Expired: expired}
+	dto := tokenDTO{ID: t.ID, Name: t.Name, ReadOnly: t.ReadOnly, Access: domain.AccessLevel(t.ReadOnly, t.Publish, t.Issue), UploadsBelow: t.IssuePrefix, CreatedAt: t.CreatedAt.UnixMilli(), Expired: expired, KeepDays: t.KeepDays}
 	if t.Scope != "" {
 		dto.Space = t.IssuePrefix
 	}

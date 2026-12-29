@@ -92,7 +92,7 @@ func (u *Uploads) Issue(ctx context.Context, p domain.Principal, path []string, 
 	now := u.Clock.Now()
 	t := domain.UploadTicket{
 		ID: u.Secrets.NewID(), TicketHash: u.Secrets.HashToken(secret), Folder: folder.ID,
-		Path: strings.Join(path, "/"), CreatedAt: now, ExpiresAt: now.Add(ttl), IssuedBy: p.Storer(),
+		Path: strings.Join(path, "/"), CreatedAt: now, ExpiresAt: now.Add(ttl), IssuedBy: p.Storer(), KeepDays: p.KeepDays,
 	}
 	if err := u.Tickets.Insert(ctx, t); err != nil {
 		return domain.UploadTicket{}, "", err
@@ -137,7 +137,7 @@ func (u *Uploads) Finish(ctx context.Context, secret, title string, belongs []do
 	if err != nil {
 		return domain.Artifact{}, err
 	}
-	b, _, err := u.Artifacts.Freeze(ctx, system, NewArtifact{Path: strings.Split(t.Path, "/"), Title: title, Context: belongs, StoredBy: &t.IssuedBy})
+	b, _, err := u.Artifacts.Freeze(ctx, system, NewArtifact{Path: strings.Split(t.Path, "/"), Title: title, Context: belongs, StoredBy: &t.IssuedBy, KeepDays: t.KeepDays})
 	if err != nil {
 		return domain.Artifact{}, err
 	}

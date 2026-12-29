@@ -40,6 +40,8 @@ type artifactSummary struct {
 	// Context is what the artifact belongs to, as its service said.
 	Context  []domain.Belonging `json:"context,omitempty"`
 	StoredBy *domain.Storer     `json:"storedBy,omitempty"`
+	// KeptUntil is when it will be deleted, in ms; absent = kept for good.
+	KeptUntil int64 `json:"keptUntil,omitempty"`
 }
 
 func (s *Server) toSummary(r *http.Request, b domain.Artifact) *artifactSummary {
@@ -48,11 +50,15 @@ func (s *Server) toSummary(r *http.Request, b domain.Artifact) *artifactSummary 
 		Metrics     map[string]any `json:"metrics"`
 	}
 	_ = json.Unmarshal(b.Manifest, &m)
-	return &artifactSummary{
+	sum := &artifactSummary{
 		ID: b.ID, URL: s.toArtifact(r, b).URL, Title: b.Title, Description: m.Description,
 		Values: m.Metrics, Files: b.Files, Bytes: b.Bytes, CreatedAt: b.CreatedAt.UnixMilli(),
 		Context: b.Context, StoredBy: storer(b),
 	}
+	if b.KeptUntil != nil {
+		sum.KeptUntil = b.KeptUntil.UnixMilli()
+	}
+	return sum
 }
 
 func (s *Server) listConnections(w http.ResponseWriter, r *http.Request, p domain.Principal) {
@@ -146,12 +152,14 @@ func (s *Server) createConnectionToken(w http.ResponseWriter, r *http.Request, p
 		Name          string  `json:"name"`
 		Access        string  `json:"access"`
 		ExpiresInDays float64 `json:"expiresInDays"`
+		// KeepDays: how long what the key stores is kept; 0 = for good.
+		KeepDays int `json:"keepDays"`
 	}
 	if !readJSON(w, r, &in) {
 		return
 	}
 	rec, secret, err := s.Connections.NewToken(r.Context(), p, r.PathValue("id"), in.Name, in.Access,
-		time.Duration(in.ExpiresInDays*24*float64(time.Hour)))
+		time.Duration(in.ExpiresInDays*24*float64(time.Hour)), in.KeepDays)
 	if err != nil {
 		s.fail(w, r, err)
 		return

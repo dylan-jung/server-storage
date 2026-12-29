@@ -30,6 +30,10 @@ type Artifact struct {
 	// StoredBy is the key that made it: the one that froze the folder, or
 	// the one that handed out the upload ticket it came through.
 	StoredBy Storer
+	// KeptUntil, when set, is when the artifact is deleted with its files.
+	// It is fixed when the artifact is made, from the key that stored it,
+	// so changing or revoking the key later moves nothing.
+	KeptUntil *time.Time
 }
 
 // A Belonging names one thing an artifact belongs to in the service that

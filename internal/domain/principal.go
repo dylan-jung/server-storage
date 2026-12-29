@@ -33,8 +33,10 @@ type Principal struct {
 	// ExpiresAt is when the token behind this principal runs out, if it does.
 	ExpiresAt *time.Time
 	Label     string
-	// TokenID is the token in use, when there is one.
-	TokenID string
+	// TokenID is the token in use, when there is one, and KeepDays how long
+	// what it stores is kept (0 = for good).
+	TokenID  string
+	KeepDays int
 }
 
 // A Storer names the key through which something was stored. The name is

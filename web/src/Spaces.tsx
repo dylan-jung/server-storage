@@ -10,6 +10,8 @@ export const LEVELS: Record<TokenAccess, { label: string; means: string }> = {
   write: { label: 'Read, write and delete', means: 'Also changes and deletes what is in the space, artifacts included.' },
 };
 
+export const KEEPING = [[0, 'For good'], [7, '7 days'], [30, '30 days'], [90, '90 days'], [365, '1 year']] as const;
+
 export const EXPIRY = [[0, 'Never'], [7, 'In 7 days'], [30, 'In 30 days'], [90, 'In 90 days'], [365, 'In 1 year']] as const;
 
 /** One key in a list: what it is for, what it may do, until when, and the way to end it. */
@@ -17,7 +19,7 @@ export function KeyRow({ k, level, onRevoke }: { k: ApiToken; level: string; onR
   return (
     <li className={k.expired ? 'dim' : ''}>
       <span className="key-name"><Icon name="key" size={15} /><strong>{k.name}</strong></span>
-      <span className="key-level">{level}</span>
+      <span className="key-level">{level}{k.keepDays ? <span className="sub"> · what it stores is kept {k.keepDays} days</span> : null}</span>
       <span className="key-when">{k.expired ? 'expired' : k.expiresAt ? `until ${new Date(k.expiresAt).toLocaleDateString()}` : 'no expiry'}</span>
       <span className="key-when">{k.lastUsedAt ? `used ${formatDate(k.lastUsedAt)}` : 'never used'}</span>
       <button className="btn small danger" onClick={onRevoke}>Revoke</button>
@@ -62,6 +64,7 @@ export function ConnectionKeys({ space, onChange }: { space: Space; onChange?: (
   const [name, setName] = useState('');
   const [access, setAccess] = useState<TokenAccess>('issue');
   const [days, setDays] = useState(0);
+  const [keep, setKeep] = useState(0);
   const [fresh, setFresh] = useState<ApiToken | null>(null);
   const [limit, setLimit] = useState(String(Math.round(space.quotaBytes / 1024 / 1024)));
   const [editLimit, setEditLimit] = useState(false);
@@ -82,7 +85,7 @@ export function ConnectionKeys({ space, onChange }: { space: Space; onChange?: (
   const add = async (e: FormEvent) => {
     e.preventDefault();
     try {
-      setFresh(await api.createSpaceToken(space.id, { name, access, expiresInDays: days }));
+      setFresh(await api.createSpaceToken(space.id, { name, access, expiresInDays: days, keepDays: access === 'read' ? 0 : keep }));
       setName('');
       setAdding(false);
     } catch (err) {
@@ -135,11 +138,22 @@ export function ConnectionKeys({ space, onChange }: { space: Space; onChange?: (
               {EXPIRY.map(([d, label]) => <option key={d} value={d}>{label}</option>)}
             </select>
           </label>
+          {access !== 'read' && (
+            <label className="field">
+              <span>Keeps what it stores</span>
+              <select className="input" value={keep} onChange={(e) => setKeep(Number(e.target.value))}>
+                {KEEPING.map(([d, label]) => <option key={d} value={d}>{label}</option>)}
+              </select>
+            </label>
+          )}
           <div className="keys-add-actions">
             <button type="button" className="btn" onClick={() => setAdding(false)}>Cancel</button>
             <button type="submit" className="btn primary">Make key</button>
           </div>
-          <p className="sub keys-add-note">{LEVELS[access].means}</p>
+          <p className="sub keys-add-note">
+            {LEVELS[access].means}
+            {access !== 'read' && keep > 0 && ` Each artifact it stores is deleted, with its files, ${keep} days after it was made.`}
+          </p>
         </form>
       )}
       {items.length > 0 ? (

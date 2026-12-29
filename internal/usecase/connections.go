@@ -66,7 +66,7 @@ func (s *Connections) byID(ctx context.Context, id string) (domain.Connection, e
 // several, each with its own rights and its own expiry: one that only
 // reads, one that also freezes, one that also accepts uploads. Every one of
 // them sees nothing outside the space.
-func (s *Connections) NewToken(ctx context.Context, p domain.Principal, spaceID, name, access string, ttl time.Duration) (domain.APIToken, string, error) {
+func (s *Connections) NewToken(ctx context.Context, p domain.Principal, spaceID, name, access string, ttl time.Duration, keepDays int) (domain.APIToken, string, error) {
 	if err := requireOwner(p); err != nil {
 		return domain.APIToken{}, "", err
 	}
@@ -74,7 +74,7 @@ func (s *Connections) NewToken(ctx context.Context, p domain.Principal, spaceID,
 	if err != nil {
 		return domain.APIToken{}, "", err
 	}
-	in := NewToken{Name: name, ReadOnly: true, Scope: space.Root, IssuePrefix: space.Name, TTL: ttl}
+	in := NewToken{Name: name, ReadOnly: true, Scope: space.Root, IssuePrefix: space.Name, TTL: ttl, KeepDays: keepDays}
 	switch access {
 	case domain.AccessRead:
 	case domain.AccessPublish:

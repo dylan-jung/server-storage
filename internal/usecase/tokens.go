@@ -30,6 +30,8 @@ type NewToken struct {
 	// Scope confines the whole token to one space.
 	Scope domain.NodeID
 	TTL   time.Duration // 0 = never expires
+	// KeepDays: how long what the token stores is kept; 0 = for good.
+	KeepDays int
 }
 
 // requireOwner admits whoever acts as the owner: the login, or a master key.
@@ -63,6 +65,9 @@ func (t *Tokens) Create(ctx context.Context, p domain.Principal, in NewToken) (d
 	if name == "" || len(name) > 100 {
 		return domain.APIToken{}, "", fmt.Errorf("%w: a token needs a name of at most 100 characters", domain.ErrInvalid)
 	}
+	if in.KeepDays < 0 || in.KeepDays > domain.MaxKeepDays {
+		return domain.APIToken{}, "", fmt.Errorf("%w: keeping is a number of days from 0 (for good) to %d", domain.ErrInvalid, domain.MaxKeepDays)
+	}
 	if in.TTL < 0 {
 		return domain.APIToken{}, "", fmt.Errorf("%w: expiry is in the past", domain.ErrInvalid)
 	}
@@ -77,6 +82,7 @@ func (t *Tokens) Create(ctx context.Context, p domain.Principal, in NewToken) (d
 		Publish:   in.ReadOnly && in.Publish,
 		Issue:     in.ReadOnly && in.Publish && in.Issue,
 		CreatedAt: now,
+		KeepDays:  in.KeepDays,
 	}
 	// A confined token carries its space's path whether or not it issues
 	// tickets: that is also what keeps its tickets inside the space.
@@ -159,5 +165,5 @@ func (t *Tokens) Authenticate(ctx context.Context, secret string) domain.Princip
 	if rec.LastUsedAt == nil || now.Sub(*rec.LastUsedAt) > time.Minute {
 		_ = t.Tokens.Touch(ctx, rec.ID, now)
 	}
-	return domain.Principal{Kind: domain.PrincipalAdmin, UserID: "token:" + rec.ID, ViaToken: true, ReadOnly: rec.ReadOnly, Publish: rec.Publish, Issue: rec.Issue, IssuePrefix: rec.IssuePrefix, Scope: rec.Scope, Label: rec.Name, ExpiresAt: rec.ExpiresAt, TokenID: rec.ID}
+	return domain.Principal{Kind: domain.PrincipalAdmin, UserID: "token:" + rec.ID, ViaToken: true, ReadOnly: rec.ReadOnly, Publish: rec.Publish, Issue: rec.Issue, IssuePrefix: rec.IssuePrefix, Scope: rec.Scope, Label: rec.Name, ExpiresAt: rec.ExpiresAt, TokenID: rec.ID, KeepDays: rec.KeepDays}
 }

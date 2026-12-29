@@ -138,6 +138,8 @@ type ArtifactRepository interface {
 	ByDigest(ctx context.Context, digest string) (domain.Artifact, error)
 	File(ctx context.Context, id, path string) (domain.ArtifactFile, error)
 	SetContext(ctx context.Context, id string, c []domain.Belonging) error
+	// Outstayed lists live artifacts whose keeping ran out before the time.
+	Outstayed(ctx context.Context, before time.Time) ([]domain.Artifact, error)
 	// ByNodes returns the live artifacts frozen from any of these nodes.
 	ByNodes(ctx context.Context, nodes []domain.NodeID) ([]domain.Artifact, error)
 	// List returns the live artifacts, newest first.

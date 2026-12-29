@@ -46,6 +46,7 @@ type NewArtifact struct {
 	// StoredBy, when set, is recorded instead of the caller's own key: a
 	// ticket is finished by nobody in particular, on behalf of its issuer.
 	StoredBy *domain.Storer
+	KeepDays int // goes with StoredBy
 }
 
 var artifactKinds = map[string][]string{
@@ -227,8 +228,13 @@ func (b *Artifacts) freeze(ctx context.Context, p domain.Principal, in NewArtifa
 		ID: b.Secrets.NewToken(), Title: title, Path: strings.Join(in.Path, "/"), Digest: digest, Node: id,
 		Files: len(files), Bytes: total, CreatedAt: now, StoredBy: p.Storer(),
 	}
+	keep := p.KeepDays
 	if in.StoredBy != nil {
-		artifact.StoredBy = *in.StoredBy
+		artifact.StoredBy, keep = *in.StoredBy, in.KeepDays
+	}
+	if keep > 0 {
+		until := now.AddDate(0, 0, keep)
+		artifact.KeptUntil = &until
 	}
 	if artifact.Manifest, err = buildManifest(given, artifact, in.Path, files); err != nil {
 		return domain.Artifact{}, false, err
@@ -379,6 +385,23 @@ func (b *Artifacts) List(ctx context.Context, p domain.Principal) ([]domain.Arti
 // The owner deletes any artifact. A connection deletes its own with a write
 // token: an artifact frozen from a folder in its space. withFiles also moves
 // that folder to the trash, so nothing of it is left in the space.
+// Expire deletes, with their files, the artifacts whose keeping has run
+// out by the given time. The time each goes was fixed when it was made.
+func (b *Artifacts) Expire(ctx context.Context, now time.Time) (int, error) {
+	old, err := b.Artifacts.Outstayed(ctx, now)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, a := range old {
+		if err := b.Delete(ctx, system, a.ID, true); err != nil {
+			return n, err
+		}
+		n++
+	}
+	return n, nil
+}
+
 func (b *Artifacts) Delete(ctx context.Context, p domain.Principal, id string, withFiles bool) (err error) {
 	if err := RequireMayWrite(p); err != nil {
 		return err
